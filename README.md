@@ -47,8 +47,8 @@ project-root/
 ### 1. Clone repo
 
 ```
-git clone https://github.com/YOUR_USERNAME/YOUR_REPO.git
-cd YOUR_REPO
+git clone https://github.com/kjbherlkgjzd/web-platform.git
+cd web-platform
 ```
 
 ### 2. Install dependencies
