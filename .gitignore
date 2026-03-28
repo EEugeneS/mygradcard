@@ -1,0 +1,28 @@
+# Node
+node_modules/
+
+# Env (VERY IMPORTANT)
+.env
+.env.local
+.env.*.local
+
+# Expo / React Native
+.expo/
+apps/mobile/.expo/
+
+# Next.js
+.next/
+apps/web/.next/
+
+# Build
+dist/
+build/
+
+# Logs
+*.log
+
+# OS
+.DS_Store
+
+# IDE
+.vscode/
