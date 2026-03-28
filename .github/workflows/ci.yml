@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install root dependencies
+        run: npm install
+
+      - name: Lint root
+        run: npm run lint --if-present
+
+      - name: Test root
+        run: npm test --if-present
+
+      - name: Install web dependencies
+        run: |
+          cd apps/web
+          npm install
+
+      - name: Lint web
+        run: |
+          cd apps/web
+          npm run lint --if-present
+
+      - name: Build web
+        run: |
+          cd apps/web
+          npm run build
