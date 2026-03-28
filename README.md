@@ -139,9 +139,3 @@ Core flow:
 ```
 Signup → Create Card → Share Link → Receive Payment → View Dashboard
 ```
-
----
-
-## 📄 License
-
-MIT (or TBD)
