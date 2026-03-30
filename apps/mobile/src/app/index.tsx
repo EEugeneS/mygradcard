@@ -1,61 +1,204 @@
-import * as Device from 'expo-device';
-import { Platform, StyleSheet } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, StyleSheet, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { AnimatedIcon } from '@/components/animated-icon';
-import { HintRow } from '@/components/hint-row';
+import { AuthLanding } from '@/components/auth/auth-landing';
+import { AuthModal, type AuthStage } from '@/components/auth/auth-modal';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
-
-function getDevMenuHint() {
-  if (Platform.OS === 'web') {
-    return <ThemedText type="small">use browser devtools</ThemedText>;
-  }
-  if (Device.isDevice) {
-    return (
-      <ThemedText type="small">
-        shake device or press <ThemedText type="code">m</ThemedText> in terminal
-      </ThemedText>
-    );
-  }
-  const shortcut = Platform.OS === 'android' ? 'cmd+m (or ctrl+m)' : 'cmd+d';
-  return (
-    <ThemedText type="small">
-      press <ThemedText type="code">{shortcut}</ThemedText>
-    </ThemedText>
-  );
-}
+import { Spacing } from '@/constants/theme';
+import { useAuth } from '@/hooks/use-auth';
+import { loginWithEmail, signUpWithEmail } from '@/services/auth';
+import { createUserProfile, getUserProfile, updateUserProfile } from '@/services/user';
 
 export default function HomeScreen() {
+  const { user, loading: authLoading, logout } = useAuth();
+  const { height } = useWindowDimensions();
+
+  const [authStage, setAuthStage] = useState<AuthStage>(null);
+  const [busy, setBusy] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const [signupFirstName, setSignupFirstName] = useState('');
+  const [signupLastName, setSignupLastName] = useState('');
+  const [signupEmail, setSignupEmail] = useState('');
+  const [signupPassword, setSignupPassword] = useState('');
+
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+
+  const [profileName, setProfileName] = useState('');
+  const [profileLoading, setProfileLoading] = useState(false);
+  const authPanelMaxHeight = Math.min(Math.max(height * 0.82, 460), 760);
+  const modalScrollKey = authStage ?? 'none';
+
+  useEffect(() => {
+    const loadProfile = async () => {
+      if (!user) {
+        setProfileName('');
+        setProfileLoading(false);
+        return;
+      }
+
+      setProfileLoading(true);
+
+      try {
+        const profile = await getUserProfile(user.uid);
+        setProfileName(profile?.name ?? '');
+        setAuthStage(null);
+        setErrorMessage(null);
+      } catch {
+        setProfileName('');
+      } finally {
+        setProfileLoading(false);
+      }
+    };
+
+    void loadProfile();
+  }, [user]);
+
+  const firstName = useMemo(() => {
+    if (profileLoading) {
+      return '';
+    }
+
+    const trimmed = profileName.trim();
+    if (!trimmed) {
+      return user?.email?.split('@')[0] ?? 'User';
+    }
+    return trimmed.split(' ')[0];
+  }, [profileLoading, profileName, user?.email]);
+
+  const openLoginModal = () => {
+    setErrorMessage(null);
+    setLoginPassword('');
+    setAuthStage('login');
+  };
+
+  const openSignupModal = () => {
+    setErrorMessage(null);
+    setSignupFirstName('');
+    setSignupLastName('');
+    setSignupPassword('');
+    setAuthStage('signup');
+  };
+
+  const closeAuthModal = () => {
+    if (busy) {
+      return;
+    }
+    setErrorMessage(null);
+    setAuthStage(null);
+  };
+
+  const onCreateAccount = async () => {
+    try {
+      setBusy(true);
+      setErrorMessage(null);
+
+      const email = signupEmail.trim();
+      const password = signupPassword;
+      const fullName = `${signupFirstName.trim()} ${signupLastName.trim()}`.trim();
+
+      if (!email || !password || !signupFirstName.trim() || !signupLastName.trim()) {
+        setErrorMessage('Please complete all fields.');
+        return;
+      }
+
+      const authResult = await signUpWithEmail(email, password);
+      await createUserProfile({
+        uid: authResult.user.uid,
+        email,
+        acceptedTerms: true,
+      });
+
+      if (fullName) {
+        // Store first+last name in the existing single `name` field for now.
+        await updateUserProfile({
+          uid: authResult.user.uid,
+          name: fullName,
+          school: '',
+        });
+      }
+
+      setAuthStage(null);
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'Failed to create account.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onLogin = async () => {
+    try {
+      setBusy(true);
+      setErrorMessage(null);
+
+      await loginWithEmail(loginEmail.trim(), loginPassword);
+      setAuthStage(null);
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'Failed to sign in.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onSignOut = async () => {
+    try {
+      await logout();
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'Failed to sign out.');
+    }
+  };
+
   return (
     <ThemedView style={styles.container}>
       <SafeAreaView style={styles.safeArea}>
-        <ThemedView style={styles.heroSection}>
-          <AnimatedIcon />
-          <ThemedText type="title" style={styles.title}>
-            Welcome to&nbsp;Expo
-          </ThemedText>
-        </ThemedView>
+        {authLoading && (
+          <ThemedView style={styles.loadingState}>
+            <ActivityIndicator size="large" color="#1f6a42" />
+            <ThemedText style={styles.loadingText}>Checking your session...</ThemedText>
+          </ThemedView>
+        )}
 
-        <ThemedText type="code" style={styles.code}>
-          get started
-        </ThemedText>
-
-        <ThemedView type="backgroundElement" style={styles.stepContainer}>
-          <HintRow
-            title="Try editing"
-            hint={<ThemedText type="code">src/app/index.tsx</ThemedText>}
+        {!authLoading && (
+          <AuthLanding
+            userPresent={Boolean(user)}
+            firstName={firstName}
+            onOpenLoginModal={openLoginModal}
+            onOpenSignupModal={openSignupModal}
           />
-          <HintRow title="Dev tools" hint={getDevMenuHint()} />
-          <HintRow
-            title="Fresh start"
-            hint={<ThemedText type="code">npm run reset-project</ThemedText>}
-          />
-        </ThemedView>
+        )}
 
-        {Platform.OS === 'web' && <WebBadge />}
+        <AuthModal
+          stage={authStage}
+          busy={busy}
+          errorMessage={errorMessage}
+          modalScrollKey={modalScrollKey}
+          authPanelMaxHeight={authPanelMaxHeight}
+          loginEmail={loginEmail}
+          loginPassword={loginPassword}
+          signupFirstName={signupFirstName}
+          signupLastName={signupLastName}
+          signupEmail={signupEmail}
+          signupPassword={signupPassword}
+          onClose={closeAuthModal}
+          onOpenSignup={openSignupModal}
+          onSwitchToLoginFromSignup={() => {
+            setLoginEmail(signupEmail.trim());
+            setLoginPassword('');
+            setErrorMessage(null);
+            setAuthStage('login');
+          }}
+          onLogin={() => void onLogin()}
+          onCreateAccount={() => void onCreateAccount()}
+          setLoginEmail={setLoginEmail}
+          setLoginPassword={setLoginPassword}
+          setSignupFirstName={setSignupFirstName}
+          setSignupLastName={setSignupLastName}
+          setSignupEmail={setSignupEmail}
+          setSignupPassword={setSignupPassword}
+        />
       </SafeAreaView>
     </ThemedView>
   );
@@ -64,35 +207,21 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    justifyContent: 'center',
-    flexDirection: 'row',
+    backgroundColor: '#f3f2ef',
   },
   safeArea: {
     flex: 1,
-    paddingHorizontal: Spacing.four,
-    alignItems: 'center',
-    gap: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.three,
-    maxWidth: MaxContentWidth,
+    paddingHorizontal: Spacing.three,
+    paddingTop: Spacing.two,
   },
-  heroSection: {
+  loadingState: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    gap: Spacing.four,
+    gap: 12,
   },
-  title: {
-    textAlign: 'center',
-  },
-  code: {
-    textTransform: 'uppercase',
-  },
-  stepContainer: {
-    gap: Spacing.three,
-    alignSelf: 'stretch',
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.four,
-    borderRadius: Spacing.four,
+  loadingText: {
+    color: '#666a70',
+    fontSize: 14,
   },
 });
