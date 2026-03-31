@@ -6,6 +6,7 @@ This is an [Expo](https://expo.dev) project created with [`create-expo-app`](htt
 
 - Card schema and lifecycle: `docs/card-schema.md`
 - Auth architecture: `docs/auth-architecture.md`
+- Firebase security rules: `docs/security-rules.md`
 
 ## Get started
 
