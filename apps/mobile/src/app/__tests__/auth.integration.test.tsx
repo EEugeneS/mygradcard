@@ -21,6 +21,19 @@ jest.mock('@/services/user', () => ({
   updateUserProfile: jest.fn(),
 }));
 
+jest.mock('@/services/card', () => ({
+  createCardDraft: jest.fn(),
+  updateCardDraftContent: jest.fn(),
+  attachCardMedia: jest.fn(),
+  reserveShareSlug: jest.fn(),
+  publishCard: jest.fn(),
+  getMyCards: jest.fn().mockResolvedValue([]),
+}));
+
+jest.mock('@/services/storage', () => ({
+  uploadCardMedia: jest.fn(),
+}));
+
 const mockUseAuth = useAuth as jest.Mock;
 const mockLoginWithEmail = loginWithEmail as jest.Mock;
 const mockSignUpWithEmail = signUpWithEmail as jest.Mock;
@@ -144,7 +157,7 @@ describe('HomeScreen auth integration', () => {
     });
   });
 
-  it('falls back to email prefix when profile fetch fails for logged-in user', async () => {
+  it('shows logged-in fundraising screen even when profile fetch fails', async () => {
     mockUseAuth.mockReturnValue({
       user: { uid: 'uid-2', email: 'donor@example.com' },
       loading: false,
@@ -154,6 +167,7 @@ describe('HomeScreen auth integration', () => {
 
     render(<HomeScreen />);
 
-    expect(await screen.findByText('Welcome back, donor.')).toBeTruthy();
+    expect(await screen.findByText('Fundraising')).toBeTruthy();
+    expect(screen.getByText('+ Start a Fundraising')).toBeTruthy();
   });
 });

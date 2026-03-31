@@ -4,9 +4,9 @@ import {
 	doc,
 	DocumentData,
 	DocumentSnapshot,
+	deleteDoc,
 	getDoc,
 	getDocs,
-	orderBy,
 	query,
 	runTransaction,
 	serverTimestamp,
@@ -128,6 +128,44 @@ export async function attachCardMedia(input: AttachCardMediaInput): Promise<Card
 }
 
 /**
+ * Update draft card content (title/message). Only draft cards are editable.
+ */
+export async function updateCardDraftContent(params: {
+	cardId: string;
+	title: string;
+	message: string;
+}): Promise<Card> {
+	assertNonEmpty(params.cardId, "cardId");
+	assertNonEmpty(params.message, "message");
+
+	const cardRef = doc(db, CARDS_COLLECTION, params.cardId);
+
+	try {
+		const snapshot = await getDoc(cardRef);
+		if (!snapshot.exists()) {
+			throw new Error("Card not found.");
+		}
+
+		const card = mapCard(snapshot);
+		if (card.status !== "draft") {
+			throw new Error("Only draft cards can be edited.");
+		}
+
+		await updateDoc(cardRef, {
+			title: params.title.trim(),
+			message: params.message.trim(),
+			updatedAt: serverTimestamp(),
+		});
+
+		const updated = await getDoc(cardRef);
+		return mapCard(updated);
+	} catch (error) {
+		const fbError = error as any;
+		throw new Error(fbError?.message || "Failed to update card draft. Please try again.");
+	}
+}
+
+/**
  * Reserve a globally unique share slug by writing cardSlugs/{slug} in a transaction.
  */
 export async function reserveShareSlug(params: {
@@ -223,17 +261,49 @@ export async function getMyCards(ownerUid: string): Promise<Card[]> {
 	assertNonEmpty(ownerUid, "ownerUid");
 
 	try {
-		const cardsQuery = query(
-			collection(db, CARDS_COLLECTION),
-			where("ownerUid", "==", ownerUid.trim()),
-			orderBy("createdAt", "desc")
-		);
+		const cardsQuery = query(collection(db, CARDS_COLLECTION), where("ownerUid", "==", ownerUid.trim()));
 
 		const snapshots = await getDocs(cardsQuery);
-		return snapshots.docs.map((snapshot) => mapCard(snapshot));
+		const cards = snapshots.docs.map((snapshot) => mapCard(snapshot));
+		return cards.sort((a, b) => {
+			const aDate = a.createdAt?.toDate?.() as Date | undefined;
+			const bDate = b.createdAt?.toDate?.() as Date | undefined;
+			const aMs = aDate instanceof Date ? aDate.getTime() : 0;
+			const bMs = bDate instanceof Date ? bDate.getTime() : 0;
+			return bMs - aMs;
+		});
 	} catch (error) {
 		const fbError = error as any;
+		if (typeof fbError?.message === "string" && fbError.message.includes("requires an index")) {
+			throw new Error("Cards are saved, but list sorting index is not ready. Continue creating cards for now.");
+		}
 		throw new Error(fbError?.message || "Failed to fetch cards. Please try again.");
+	}
+}
+
+/**
+ * Delete a card and its reserved slug document (if exists).
+ */
+export async function deleteCard(cardId: string): Promise<void> {
+	assertNonEmpty(cardId, "cardId");
+
+	const cardRef = doc(db, CARDS_COLLECTION, cardId);
+
+	try {
+		const snapshot = await getDoc(cardRef);
+		if (!snapshot.exists()) {
+			return;
+		}
+
+		const card = mapCard(snapshot);
+		if (card.shareSlug) {
+			await deleteDoc(doc(db, CARD_SLUGS_COLLECTION, card.shareSlug));
+		}
+
+		await deleteDoc(cardRef);
+	} catch (error) {
+		const fbError = error as any;
+		throw new Error(fbError?.message || "Failed to delete card. Please try again.");
 	}
 }
 
