@@ -32,61 +32,9 @@ import {
 } from '@/services/card';
 import { uploadCardMedia } from '@/services/storage';
 import { createUserProfile, getUserProfile, updateUserProfile } from '@/services/user';
+import { buildCardMediaPath, formatCreatedTime, getCardTitle } from '@/lib/card-helpers';
+import { buildShareLink } from '@/lib/share';
 import type { Card, CardMediaType } from '@/types/card';
-
-const SHARE_LINK_BASE = process.env.EXPO_PUBLIC_SHARE_BASE_URL ?? 'https://example.com/c';
-
-function buildShareLink(slug: string): string {
-  const base = SHARE_LINK_BASE.endsWith('/') ? SHARE_LINK_BASE.slice(0, -1) : SHARE_LINK_BASE;
-  return `${base}/${slug}`;
-}
-
-function getMediaExtension(uri: string, fallback: string): string {
-  const cleanUri = uri.split('?')[0];
-  const ext = cleanUri.split('.').pop()?.trim().toLowerCase();
-  return ext || fallback;
-}
-
-function buildCardMediaPath(params: { uid: string; cardId: string; mediaUri: string; mediaType: CardMediaType }) {
-  const extension = getMediaExtension(params.mediaUri, params.mediaType === 'video' ? 'mp4' : 'jpg');
-  return `users/${params.uid}/cards/${params.cardId}/media.${extension}`;
-}
-
-function formatCreatedTime(createdAt: any): string {
-  if (!createdAt) {
-    return 'Created recently';
-  }
-
-  const createdDate = createdAt?.toDate?.() ?? createdAt;
-  if (!(createdDate instanceof Date)) {
-    return 'Created recently';
-  }
-
-  const deltaMs = Math.max(Date.now() - createdDate.getTime(), 0);
-  const deltaMinutes = Math.floor(deltaMs / 60000);
-
-  if (deltaMinutes < 1) return 'Created just now';
-  if (deltaMinutes < 60) return `Created ${deltaMinutes} min${deltaMinutes > 1 ? 's' : ''} ago`;
-
-  const deltaHours = Math.floor(deltaMinutes / 60);
-  if (deltaHours < 24) return `Created ${deltaHours} hr${deltaHours > 1 ? 's' : ''} ago`;
-
-  const deltaDays = Math.floor(deltaHours / 24);
-  return `Created ${deltaDays} day${deltaDays > 1 ? 's' : ''} ago`;
-}
-
-function getCardTitle(card: Card): string {
-  if (card.title.trim()) {
-    return card.title.trim();
-  }
-
-  const message = card.message.trim();
-  if (!message) {
-    return 'Untitled card';
-  }
-
-  return message.length > 48 ? `${message.slice(0, 48)}...` : message;
-}
 
 export default function HomeScreen() {
   const { user, loading: authLoading, logout } = useAuth();
