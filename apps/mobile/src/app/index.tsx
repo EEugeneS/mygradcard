@@ -6,6 +6,7 @@ import {
   Alert,
   Modal,
   Pressable,
+  Share,
   ScrollView,
   StyleSheet,
   TextInput,
@@ -33,7 +34,7 @@ import {
 import { uploadCardMedia } from '@/services/storage';
 import { createUserProfile, getUserProfile, updateUserProfile } from '@/services/user';
 import { buildCardMediaPath, formatCreatedTime, getCardTitle } from '@/lib/card-helpers';
-import { buildShareLink } from '@/lib/share';
+import { buildShareLink, buildShareMessage } from '@/lib/share';
 import type { Card, CardMediaType } from '@/types/card';
 
 export default function HomeScreen() {
@@ -63,6 +64,7 @@ export default function HomeScreen() {
   const [lastUploadedMediaUri, setLastUploadedMediaUri] = useState('');
   const [myCards, setMyCards] = useState<Card[]>([]);
   const [cardBusy, setCardBusy] = useState(false);
+  const [shareBusy, setShareBusy] = useState(false);
   const [cardError, setCardError] = useState<string | null>(null);
   const [shareLink, setShareLink] = useState('');
   const [cardModalVisible, setCardModalVisible] = useState(false);
@@ -470,7 +472,35 @@ export default function HomeScreen() {
     }
   };
 
-  const renderCardList = (cards: Card[], emptyText: string, options?: { allowPublish?: boolean }) => {
+  const onShareLatestLink = async () => {
+    if (!shareLink.trim()) {
+      return;
+    }
+
+    await onShareByLink(shareLink);
+  };
+
+  const onShareByLink = async (link: string) => {
+    if (!link.trim()) {
+      return;
+    }
+
+    try {
+      setShareBusy(true);
+      setCardError(null);
+
+      const message = buildShareMessage(link);
+      await Share.share({
+        message,
+      });
+    } catch (error) {
+      setCardError(error instanceof Error ? error.message : 'Failed to open share sheet.');
+    } finally {
+      setShareBusy(false);
+    }
+  };
+
+  const renderCardList = (cards: Card[], emptyText: string, options?: { allowPublish?: boolean; allowShare?: boolean }) => {
     if (cards.length === 0) {
       return <ThemedText style={styles.emptyText}>{emptyText}</ThemedText>;
     }
@@ -500,10 +530,15 @@ export default function HomeScreen() {
               </Pressable>
             </View>
           ) : null}
-          {card.shareSlug ? (
-            <ThemedText style={styles.projectMeta} numberOfLines={1}>
-              {buildShareLink(card.shareSlug)}
-            </ThemedText>
+          {options?.allowShare && card.shareSlug ? (
+            <View style={styles.inlineActionRow}>
+              <Pressable
+                style={styles.inlinePublishButton}
+                onPress={() => void onShareByLink(buildShareLink(card.shareSlug || ''))}
+                disabled={shareBusy}>
+                <ThemedText style={styles.inlinePublishText}>Share</ThemedText>
+              </Pressable>
+            </View>
           ) : null}
         </ThemedView>
 
@@ -545,13 +580,23 @@ export default function HomeScreen() {
 
               <ThemedText style={[styles.sectionHeader, styles.sectionGap]}>Published</ThemedText>
               <View style={styles.sectionList}>
-                {renderCardList(publishedCards, '')}
+                {renderCardList(publishedCards, '', { allowShare: true })}
               </View>
 
               {shareLink ? (
                 <ThemedView style={styles.shareBox}>
                   <ThemedText style={styles.shareLabel}>Latest share link</ThemedText>
                   <ThemedText style={styles.shareValue}>{shareLink}</ThemedText>
+                  <Pressable
+                    style={[styles.shareActionButton, shareBusy && styles.shareActionButtonDisabled]}
+                    onPress={() => void onShareLatestLink()}
+                    disabled={shareBusy}>
+                    {shareBusy ? (
+                      <ActivityIndicator color="#ffffff" />
+                    ) : (
+                      <ThemedText style={styles.shareActionButtonText}>Share</ThemedText>
+                    )}
+                  </Pressable>
                 </ThemedView>
               ) : null}
             </ScrollView>
@@ -989,6 +1034,23 @@ const styles = StyleSheet.create({
     color: '#203229',
     fontSize: 13,
     lineHeight: 18,
+  },
+  shareActionButton: {
+    marginTop: 6,
+    borderRadius: 999,
+    backgroundColor: '#1f6a42',
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 40,
+    paddingHorizontal: 14,
+  },
+  shareActionButtonDisabled: {
+    opacity: 0.7,
+  },
+  shareActionButtonText: {
+    color: '#ffffff',
+    fontSize: 13,
+    fontWeight: '800',
   },
   errorText: {
     color: '#ba1a1a',

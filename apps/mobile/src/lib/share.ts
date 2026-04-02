@@ -24,3 +24,8 @@ export function buildShareLink(slug: string): string {
   const domain = normalizeShareDomain(configuredDomain);
   return `https://${domain}/card/${encodeURIComponent(slug)}`;
 }
+
+export function buildShareMessage(shareLink: string): string {
+  const link = shareLink.trim();
+  return `Hi! I am fundraising and would really appreciate your support.\n\n${link}`;
+}
