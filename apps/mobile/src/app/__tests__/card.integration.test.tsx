@@ -85,6 +85,17 @@ const baseDraft = {
   publishedAt: null,
 };
 
+const basePublished = {
+  ...baseDraft,
+  id: 'card-published-1',
+  mediaUrl: 'https://cdn.example.com/card.jpg',
+  mediaPath: 'users/uid-1/cards/card-published-1/media.jpg',
+  shareSlug: 'published-slug-1',
+  status: 'published',
+  shareCount: 0,
+  publishedAt: { toDate: () => new Date() },
+};
+
 describe('Card creation integration', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -213,5 +224,41 @@ describe('Card creation integration', () => {
     fireEvent.press(screen.getByText('Publish'));
 
     expect(await screen.findByText('Publish failed.')).toBeTruthy();
+  });
+
+  it('records share on sharedAction and refreshes count in UI', async () => {
+    mockGetMyCards.mockResolvedValueOnce([basePublished]).mockResolvedValueOnce([
+      {
+        ...basePublished,
+        shareCount: 1,
+      },
+    ]);
+
+    render(<HomeScreen />);
+
+    fireEvent.press(await screen.findByText('Share'));
+
+    await waitFor(() => {
+      expect(Share.share).toHaveBeenCalled();
+      expect(mockRecordCardShare).toHaveBeenCalledWith('card-published-1');
+    });
+
+    expect(await screen.findByText('Shared 1 time')).toBeTruthy();
+  });
+
+  it('does not record share on dismissedAction', async () => {
+    (Share.share as jest.Mock).mockResolvedValueOnce({ action: 'dismissedAction' });
+    mockGetMyCards.mockResolvedValue([basePublished]);
+
+    render(<HomeScreen />);
+
+    fireEvent.press(await screen.findByText('Share'));
+
+    await waitFor(() => {
+      expect(Share.share).toHaveBeenCalled();
+    });
+
+    expect(mockRecordCardShare).not.toHaveBeenCalled();
+    expect(screen.queryByText('Shared 1 time')).toBeNull();
   });
 });
