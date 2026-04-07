@@ -7,6 +7,7 @@ import {
 	deleteDoc,
 	getDoc,
 	getDocs,
+	increment,
 	query,
 	runTransaction,
 	serverTimestamp,
@@ -42,6 +43,7 @@ function mapCard(snapshot: DocumentSnapshot<DocumentData>): Card {
 		mediaUrl: data.mediaUrl ?? "",
 		mediaPath: data.mediaPath ?? "",
 		shareSlug: data.shareSlug ?? "",
+		shareCount: data.shareCount ?? 0,
 		status: data.status,
 		createdAt: data.createdAt,
 		updatedAt: data.updatedAt,
@@ -85,6 +87,7 @@ export async function createCardDraft(input: CreateCardDraftInput): Promise<Card
 		mediaUrl: "",
 		mediaPath: "",
 		shareSlug: "",
+		shareCount: 0,
 		status: "draft",
 		createdAt: serverTimestamp(),
 		updatedAt: serverTimestamp(),
@@ -304,6 +307,26 @@ export async function deleteCard(cardId: string): Promise<void> {
 	} catch (error) {
 		const fbError = error as any;
 		throw new Error(fbError?.message || "Failed to delete card. Please try again.");
+	}
+}
+
+/**
+ * Record a share event for a card by incrementing shareCount.
+ */
+export async function recordCardShare(cardId: string): Promise<void> {
+	assertNonEmpty(cardId, "cardId");
+
+	const cardRef = doc(db, CARDS_COLLECTION, cardId);
+
+	try {
+		await updateDoc(cardRef, {
+			shareCount: increment(1),
+			updatedAt: serverTimestamp(),
+		});
+	} catch (error) {
+		const fbError = error as any;
+		// Log but don't throw - share tracking should not block the user flow
+		console.warn("Failed to record share:", fbError?.message);
 	}
 }
 

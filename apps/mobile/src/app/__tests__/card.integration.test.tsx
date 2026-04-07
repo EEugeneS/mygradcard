@@ -2,6 +2,7 @@ import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import * as ImagePicker from 'expo-image-picker';
 
+import { Share } from 'react-native';
 import HomeScreen from '@/app/index';
 import { useAuth } from '@/hooks/use-auth';
 import {
@@ -9,6 +10,7 @@ import {
   createCardDraft,
   getMyCards,
   publishCard,
+  recordCardShare,
   reserveShareSlug,
   updateCardDraftContent,
 } from '@/services/card';
@@ -38,6 +40,7 @@ jest.mock('@/services/card', () => ({
   publishCard: jest.fn(),
   getMyCards: jest.fn(),
   deleteCard: jest.fn(),
+  recordCardShare: jest.fn(),
 }));
 
 jest.mock('@/services/storage', () => ({
@@ -61,6 +64,7 @@ const mockAttachCardMedia = attachCardMedia as jest.Mock;
 const mockReserveShareSlug = reserveShareSlug as jest.Mock;
 const mockPublishCard = publishCard as jest.Mock;
 const mockGetMyCards = getMyCards as jest.Mock;
+const mockRecordCardShare = recordCardShare as jest.Mock;
 const mockUploadCardMedia = uploadCardMedia as jest.Mock;
 const mockRequestPermission = ImagePicker.requestMediaLibraryPermissionsAsync as jest.Mock;
 const mockLaunchLibrary = ImagePicker.launchImageLibraryAsync as jest.Mock;
@@ -74,10 +78,22 @@ const baseDraft = {
   mediaUrl: '',
   mediaPath: '',
   shareSlug: '',
+  shareCount: 0,
   status: 'draft',
   createdAt: { toDate: () => new Date() },
   updatedAt: { toDate: () => new Date() },
   publishedAt: null,
+};
+
+const basePublished = {
+  ...baseDraft,
+  id: 'card-published-1',
+  mediaUrl: 'https://cdn.example.com/card.jpg',
+  mediaPath: 'users/uid-1/cards/card-published-1/media.jpg',
+  shareSlug: 'published-slug-1',
+  status: 'published',
+  shareCount: 0,
+  publishedAt: { toDate: () => new Date() },
 };
 
 describe('Card creation integration', () => {
@@ -105,14 +121,19 @@ describe('Card creation integration', () => {
       ...baseDraft,
       status: 'published',
       shareSlug: 'slug-123',
+      shareCount: 0,
     });
+    mockRecordCardShare.mockResolvedValue(undefined);
 
     mockRequestPermission.mockResolvedValue({ granted: true });
     mockLaunchLibrary.mockResolvedValue({
       canceled: false,
       assets: [{ uri: 'file:///tmp/card.jpg', type: 'image' }],
     });
+
+    jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
   });
+
 
   it('completes successful creation with message, media, and publish', async () => {
     render(<HomeScreen />);
@@ -145,7 +166,7 @@ describe('Card creation integration', () => {
       expect(mockPublishCard).toHaveBeenCalledWith({ cardId: 'card-1', shareSlug: 'slug-123' });
     });
 
-    expect(await screen.findByText('Latest share link')).toBeTruthy();
+    expect(screen.queryByText('Latest share link')).toBeNull();
   });
 
   it('shows validation error when required message is missing', async () => {
@@ -203,5 +224,41 @@ describe('Card creation integration', () => {
     fireEvent.press(screen.getByText('Publish'));
 
     expect(await screen.findByText('Publish failed.')).toBeTruthy();
+  });
+
+  it('records share on sharedAction and refreshes count in UI', async () => {
+    mockGetMyCards.mockResolvedValueOnce([basePublished]).mockResolvedValueOnce([
+      {
+        ...basePublished,
+        shareCount: 1,
+      },
+    ]);
+
+    render(<HomeScreen />);
+
+    fireEvent.press(await screen.findByText('Share'));
+
+    await waitFor(() => {
+      expect(Share.share).toHaveBeenCalled();
+      expect(mockRecordCardShare).toHaveBeenCalledWith('card-published-1');
+    });
+
+    expect(await screen.findByText('Shared 1 time')).toBeTruthy();
+  });
+
+  it('does not record share on dismissedAction', async () => {
+    (Share.share as jest.Mock).mockResolvedValueOnce({ action: 'dismissedAction' });
+    mockGetMyCards.mockResolvedValue([basePublished]);
+
+    render(<HomeScreen />);
+
+    fireEvent.press(await screen.findByText('Share'));
+
+    await waitFor(() => {
+      expect(Share.share).toHaveBeenCalled();
+    });
+
+    expect(mockRecordCardShare).not.toHaveBeenCalled();
+    expect(screen.queryByText('Shared 1 time')).toBeNull();
   });
 });

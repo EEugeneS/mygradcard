@@ -13,6 +13,7 @@ export interface Card {
     // Storage object path used for replace/delete/maintenance operations.
     mediaPath: string;
     shareSlug: string;
+    shareCount: number;
     status: CardStatus;
     createdAt: any;
     updatedAt: any;
