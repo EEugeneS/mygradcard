@@ -1,36 +1,42 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+This app serves the public donor-facing fundraising card pages.
 
-## Getting Started
+## Local Development
 
-First, run the development server:
+Install dependencies and start the dev server:
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open `http://localhost:3000/card/<share-slug>` to test a published card page.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Environment Variables
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+The public card page reads from Firebase directly in the browser. Configure the following variables in Vercel or your local `.env.local` file:
 
-## Learn More
+- `NEXT_PUBLIC_FIREBASE_API_KEY`
+- `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`
+- `NEXT_PUBLIC_FIREBASE_PROJECT_ID`
+- `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET`
+- `NEXT_PUBLIC_FIREBASE_APP_ID`
 
-To learn more about Next.js, take a look at the following resources:
+## Feature Status
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+- Dynamic route at `app/card/[slug]/page.tsx`
+- Loads published card data from Firestore by `shareSlug`
+- Displays uploaded image or video plus fundraising message
+- Includes a placeholder `Donate` button for upcoming Stripe work
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Deploying to Vercel
 
-## Deploy on Vercel
+1. Import this repository into Vercel.
+2. Set the project root directory to `apps/web`.
+3. Add the `NEXT_PUBLIC_FIREBASE_*` environment variables.
+4. Deploy and test a real public URL such as `/card/<share-slug>`.
+5. Attach a custom domain before sharing links with donors.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Notes
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- Stripe payment flow is not connected yet.
+- For production sharing, use a branded custom domain rather than the default `vercel.app` hostname.
