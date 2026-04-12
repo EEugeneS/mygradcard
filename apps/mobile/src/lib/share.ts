@@ -1,4 +1,5 @@
 const DEFAULT_SHARE_BASE_DOMAIN = 'example.com';
+const LOCAL_DEV_SHARE_BASE_URL = 'http://localhost:3000';
 
 function normalizeShareDomain(value: string): string {
   const trimmed = value.trim();
@@ -15,14 +16,29 @@ function normalizeShareDomain(value: string): string {
   return domain || DEFAULT_SHARE_BASE_DOMAIN;
 }
 
-export function buildShareLink(slug: string): string {
-  const configuredDomain =
-    process.env.EXPO_PUBLIC_SHARE_BASE_DOMAIN?.trim() ||
-    process.env.EXPO_PUBLIC_SHARE_BASE_URL?.trim() ||
-    DEFAULT_SHARE_BASE_DOMAIN;
+function resolveShareBaseUrl(): string {
+  const configuredBaseUrl = process.env.EXPO_PUBLIC_SHARE_BASE_URL?.trim();
+  if (configuredBaseUrl) {
+    return configuredBaseUrl.replace(/\/+$/, '');
+  }
 
-  const domain = normalizeShareDomain(configuredDomain);
-  return `https://${domain}/card/${encodeURIComponent(slug)}`;
+  const configuredDomain = process.env.EXPO_PUBLIC_SHARE_BASE_DOMAIN?.trim();
+  const resolvedDomain =
+    process.env.NODE_ENV !== 'production' && (!configuredDomain || configuredDomain === DEFAULT_SHARE_BASE_DOMAIN)
+      ? 'localhost:3000'
+      : configuredDomain || DEFAULT_SHARE_BASE_DOMAIN;
+  const domain = normalizeShareDomain(resolvedDomain);
+
+  if (domain.startsWith('localhost') || domain.startsWith('127.0.0.1')) {
+    return `http://${domain}`;
+  }
+
+  return `https://${domain}`;
+}
+
+export function buildShareLink(slug: string): string {
+  const baseUrl = resolveShareBaseUrl();
+  return `${baseUrl}/card/${encodeURIComponent(slug)}`;
 }
 
 export function buildShareMessage(shareLink: string): string {

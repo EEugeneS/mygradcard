@@ -11,6 +11,18 @@ const firebaseConfig = {
   appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
 };
 
+const missingFirebaseKeys = Object.entries(firebaseConfig)
+  .filter(([, value]) => !value)
+  .map(([key]) => key);
+
+if (missingFirebaseKeys.length > 0) {
+  throw new Error(
+    `Missing Firebase env vars for web: ${missingFirebaseKeys.join(
+      ", "
+    )}. Add NEXT_PUBLIC_FIREBASE_* variables to apps/web/.env.local or Vercel.`
+  );
+}
+
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 
 export const auth = getAuth(app);
