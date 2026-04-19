@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { Elements } from "@stripe/react-stripe-js";
 import { loadStripe } from "@stripe/stripe-js";
 
@@ -17,8 +17,13 @@ const stripePromise = stripePublishableKey ? loadStripe(stripePublishableKey) : 
 
 export default function PublicCardPage() {
   const params = useParams<{ slug: string }>();
+  const searchParams = useSearchParams();
   const rawSlug = typeof params?.slug === "string" ? params.slug : "";
   const slug = useMemo(() => decodeURIComponent(rawSlug), [rawSlug]);
+  const affiliateCode = useMemo(() => {
+    const raw = searchParams.get("aff") || "";
+    return raw.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40);
+  }, [searchParams]);
 
   const [state, setState] = useState<ViewState>("loading");
   const [card, setCard] = useState<PublicCard | null>(null);
@@ -117,6 +122,7 @@ export default function PublicCardPage() {
         body: JSON.stringify({
           cardId,
           donorName: trimmedName,
+          affiliateCode,
           amount,
         }),
       });
@@ -227,6 +233,11 @@ export default function PublicCardPage() {
               <p className="mt-1 text-sm leading-6 text-emerald-800/80">
                 Fill in your name and amount, then continue to Stripe’s secure payment form.
               </p>
+              {affiliateCode ? (
+                <p className="mt-2 text-xs font-medium uppercase tracking-wide text-emerald-900/80">
+                  Referred by partner: {affiliateCode}
+                </p>
+              ) : null}
 
               {paymentStage === "details" ? (
                 <form className="mt-4 space-y-3" onSubmit={onSubmitPayment}>

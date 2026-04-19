@@ -18,11 +18,14 @@ export async function POST(request: NextRequest) {
     const body = (await request.json()) as {
       cardId?: string;
       donorName?: string;
+      affiliateCode?: string;
       amount?: number | string;
     };
 
     const cardId = typeof body.cardId === "string" ? body.cardId.trim() : "";
     const donorName = typeof body.donorName === "string" ? body.donorName.trim() : "";
+    const affiliateCodeRaw = typeof body.affiliateCode === "string" ? body.affiliateCode.trim() : "";
+    const affiliateCode = affiliateCodeRaw.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40);
     const amount = Number(body.amount);
 
     if (!cardId) {
@@ -46,6 +49,7 @@ export async function POST(request: NextRequest) {
       metadata: {
         cardId,
         donorName,
+        affiliateCode,
         amount: amount.toFixed(2),
       },
     });

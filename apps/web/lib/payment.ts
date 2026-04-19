@@ -9,6 +9,7 @@ export interface PaymentRecord {
   paymentIntentId: string;
   cardId: string;
   donorName: string;
+  affiliateCode: string;
   amount: number;
   currency: string;
   status: PaymentStatus;
@@ -27,6 +28,7 @@ export interface PaymentEventRecord {
   paymentIntentId: string;
   cardId: string;
   donorName: string;
+  affiliateCode: string;
   amount: number;
   currency: string;
   status: PaymentStatus;
@@ -60,6 +62,7 @@ function mapStatusFromIntent(intent: Stripe.PaymentIntent): PaymentStatus {
 export async function createPendingPaymentRecord(intent: Stripe.PaymentIntent) {
   const cardId = getMetadataValue(intent.metadata.cardId);
   const donorName = getMetadataValue(intent.metadata.donorName);
+  const affiliateCode = getMetadataValue(intent.metadata.affiliateCode);
 
   if (!cardId || !donorName) {
     throw new Error("Missing payment metadata.");
@@ -72,6 +75,7 @@ export async function createPendingPaymentRecord(intent: Stripe.PaymentIntent) {
     paymentIntentId: intent.id,
     cardId,
     donorName,
+    affiliateCode,
     amount: intent.amount / 100,
     currency: intent.currency,
     status: mapStatusFromIntent(intent),
@@ -93,6 +97,7 @@ export async function upsertPaymentRecordFromIntent(params: {
 }) {
   const cardId = getMetadataValue(params.intent.metadata.cardId);
   const donorName = getMetadataValue(params.intent.metadata.donorName);
+  const affiliateCode = getMetadataValue(params.intent.metadata.affiliateCode);
 
   if (!cardId || !donorName) {
     throw new Error("Missing payment metadata.");
@@ -105,6 +110,7 @@ export async function upsertPaymentRecordFromIntent(params: {
     paymentIntentId: params.intent.id,
     cardId,
     donorName,
+    affiliateCode,
     amount: params.intent.amount_received / 100 || params.intent.amount / 100,
     currency: params.intent.currency,
     status: mapStatusFromIntent(params.intent),
@@ -129,6 +135,7 @@ export async function createPaymentEventRecord(params: {
 }) {
   const cardId = getMetadataValue(params.intent.metadata.cardId);
   const donorName = getMetadataValue(params.intent.metadata.donorName);
+  const affiliateCode = getMetadataValue(params.intent.metadata.affiliateCode);
   const now = new Date().toISOString();
 
   await writeFirestoreDocument(PAYMENT_EVENTS_COLLECTION, params.eventId, {
@@ -137,6 +144,7 @@ export async function createPaymentEventRecord(params: {
     paymentIntentId: params.intent.id,
     cardId,
     donorName,
+    affiliateCode,
     amount: params.intent.amount_received / 100 || params.intent.amount / 100,
     currency: params.intent.currency,
     status: params.status,
