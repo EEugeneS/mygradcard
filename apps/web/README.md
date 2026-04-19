@@ -21,12 +21,18 @@ The public card page reads from Firebase directly in the browser. Configure the 
 - `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET`
 - `NEXT_PUBLIC_FIREBASE_APP_ID`
 
+The Stripe webhook and payment persistence routes also require server-side Firebase service account credentials:
+
+- `FIREBASE_PROJECT_ID` (recommended; falls back to `NEXT_PUBLIC_FIREBASE_PROJECT_ID`)
+- `FIREBASE_SERVICE_ACCOUNT_CLIENT_EMAIL`
+- `FIREBASE_SERVICE_ACCOUNT_PRIVATE_KEY`
+
 ## Feature Status
 
 - Dynamic route at `app/card/[slug]/page.tsx`
 - Loads published card data from Firestore by `shareSlug`
 - Displays uploaded image or video plus fundraising message
-- Includes a placeholder `Donate` button for upcoming Stripe work
+- Includes Stripe payment entry and webhook-backed payment persistence
 
 ## Deploying to Vercel
 
@@ -38,5 +44,5 @@ The public card page reads from Firebase directly in the browser. Configure the 
 
 ## Notes
 
-- Stripe payment flow is not connected yet.
+- Stripe payment flow now creates PaymentIntents and persists payment records from the webhook.
 - For production sharing, use a branded custom domain rather than the default `vercel.app` hostname.

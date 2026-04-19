@@ -1,7 +1,6 @@
-import { collection, doc, serverTimestamp, setDoc } from "firebase/firestore";
 import type Stripe from "stripe";
 
-import { db } from "@/lib/firebase";
+import { writeFirestoreDocument } from "@/lib/firestore-server";
 
 export type PaymentStatus = "pending" | "processing" | "succeeded" | "failed" | "canceled";
 
@@ -16,10 +15,10 @@ export interface PaymentRecord {
   lastEventType: string | null;
   stripeEventId: string | null;
   failureMessage: string | null;
-  createdAt: unknown;
-  updatedAt: unknown;
-  succeededAt: unknown | null;
-  failedAt: unknown | null;
+  createdAt: string;
+  updatedAt: string;
+  succeededAt: string | null;
+  failedAt: string | null;
 }
 
 export interface PaymentEventRecord {
@@ -32,7 +31,7 @@ export interface PaymentEventRecord {
   currency: string;
   status: PaymentStatus;
   message: string | null;
-  createdAt: unknown;
+  createdAt: string;
 }
 
 const PAYMENTS_COLLECTION = "payments";
@@ -66,9 +65,10 @@ export async function createPendingPaymentRecord(intent: Stripe.PaymentIntent) {
     throw new Error("Missing payment metadata.");
   }
 
-  const paymentRef = doc(collection(db, PAYMENTS_COLLECTION), intent.id);
+  const now = new Date().toISOString();
 
-  await setDoc(paymentRef, {
+  await writeFirestoreDocument(PAYMENTS_COLLECTION, intent.id, {
+    id: intent.id,
     paymentIntentId: intent.id,
     cardId,
     donorName,
@@ -78,8 +78,8 @@ export async function createPendingPaymentRecord(intent: Stripe.PaymentIntent) {
     lastEventType: "payment_intent.created",
     stripeEventId: null,
     failureMessage: null,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
+    createdAt: now,
+    updatedAt: now,
     succeededAt: null,
     failedAt: null,
   });
@@ -98,29 +98,26 @@ export async function upsertPaymentRecordFromIntent(params: {
     throw new Error("Missing payment metadata.");
   }
 
-  const paymentRef = doc(collection(db, PAYMENTS_COLLECTION), params.intent.id);
+  const now = new Date().toISOString();
 
-  await setDoc(
-    paymentRef,
-    {
-      paymentIntentId: params.intent.id,
-      cardId,
-      donorName,
-      amount: params.intent.amount_received / 100 || params.intent.amount / 100,
-      currency: params.intent.currency,
-      status: mapStatusFromIntent(params.intent),
-      lastEventType: params.eventType,
-      stripeEventId: params.eventId,
-      failureMessage: params.failureMessage || null,
-      updatedAt: serverTimestamp(),
-      succeededAt: params.intent.status === "succeeded" ? serverTimestamp() : null,
-      failedAt:
-        params.intent.status === "canceled" || params.intent.status === "requires_payment_method"
-          ? serverTimestamp()
-          : null,
-    },
-    { merge: true }
-  );
+  await writeFirestoreDocument(PAYMENTS_COLLECTION, params.intent.id, {
+    id: params.intent.id,
+    paymentIntentId: params.intent.id,
+    cardId,
+    donorName,
+    amount: params.intent.amount_received / 100 || params.intent.amount / 100,
+    currency: params.intent.currency,
+    status: mapStatusFromIntent(params.intent),
+    lastEventType: params.eventType,
+    stripeEventId: params.eventId,
+    failureMessage: params.failureMessage || null,
+    updatedAt: now,
+    succeededAt: params.intent.status === "succeeded" ? now : null,
+    failedAt:
+      params.intent.status === "canceled" || params.intent.status === "requires_payment_method"
+        ? now
+        : null,
+  });
 }
 
 export async function createPaymentEventRecord(params: {
@@ -132,9 +129,10 @@ export async function createPaymentEventRecord(params: {
 }) {
   const cardId = getMetadataValue(params.intent.metadata.cardId);
   const donorName = getMetadataValue(params.intent.metadata.donorName);
-  const eventRef = doc(collection(db, PAYMENT_EVENTS_COLLECTION), params.eventId);
+  const now = new Date().toISOString();
 
-  await setDoc(eventRef, {
+  await writeFirestoreDocument(PAYMENT_EVENTS_COLLECTION, params.eventId, {
+    id: params.eventId,
     type: params.type,
     paymentIntentId: params.intent.id,
     cardId,
@@ -143,7 +141,7 @@ export async function createPaymentEventRecord(params: {
     currency: params.intent.currency,
     status: params.status,
     message: params.message || null,
-    createdAt: serverTimestamp(),
+    createdAt: now,
   });
 }
 
