@@ -1,6 +1,6 @@
 export type CardMediaType = 'image' | 'video';
 
-export type CardStatus = 'draft' | 'published';
+export type CardStatus = 'draft' | 'active' | 'paused' | 'archived';
 
 export interface Card {
     id: string;

@@ -23,13 +23,17 @@ import { Spacing } from '@/constants/theme';
 import { useAuth } from '@/hooks/use-auth';
 import { loginWithEmail, signUpWithEmail } from '@/services/auth';
 import {
+  archiveCard,
   attachCardMedia,
   createCardDraft,
   deleteCard,
   getMyCards,
+  pauseCard,
   publishCard,
   recordCardShare,
   reserveShareSlug,
+  restoreArchivedCard,
+  resumeCard,
   updateCardDraftContent,
 } from '@/services/card';
 import { uploadCardMedia } from '@/services/storage';
@@ -130,7 +134,9 @@ export default function HomeScreen() {
   }, [profileLoading, profileName, user?.email]);
 
   const draftCards = useMemo(() => myCards.filter((card) => card.status === 'draft'), [myCards]);
-  const publishedCards = useMemo(() => myCards.filter((card) => card.status === 'published'), [myCards]);
+  const activeCards = useMemo(() => myCards.filter((card) => card.status === 'active'), [myCards]);
+  const pausedCards = useMemo(() => myCards.filter((card) => card.status === 'paused'), [myCards]);
+  const archivedCards = useMemo(() => myCards.filter((card) => card.status === 'archived'), [myCards]);
 
   const openLoginModal = () => {
     setErrorMessage(null);
@@ -354,9 +360,9 @@ export default function HomeScreen() {
       }
 
       const slug = card.shareSlug || (await reserveShareSlug({ cardId: card.id, ownerUid: user.uid }));
-      const published = await publishCard({ cardId: card.id, shareSlug: slug });
+      const activatedCard = await publishCard({ cardId: card.id, shareSlug: slug });
 
-      setDraftCard(published);
+      setDraftCard(activatedCard);
       await refreshCards();
       setCardModalVisible(false);
     } catch (error) {
@@ -378,7 +384,7 @@ export default function HomeScreen() {
 
   const onEditExistingCard = (card: Card) => {
     if (card.status !== 'draft') {
-      Alert.alert('Published card', 'Published cards are currently read-only in this version.');
+      Alert.alert('Read-only card', 'Only draft cards can be edited. Use the menu to manage this card status.');
       return;
     }
 
@@ -423,33 +429,93 @@ export default function HomeScreen() {
     }
   };
 
+  const runCardMutation = async (action: () => Promise<void>, fallbackError: string) => {
+    try {
+      setCardBusy(true);
+      setCardError(null);
+      await action();
+      await refreshCards();
+    } catch (error) {
+      setCardError(error instanceof Error ? error.message : fallbackError);
+    } finally {
+      setCardBusy(false);
+    }
+  };
+
+  const onPauseCard = (card: Card) => {
+    void runCardMutation(async () => {
+      await pauseCard(card.id);
+    }, 'Failed to pause card.');
+  };
+
+  const onResumeCard = (card: Card) => {
+    void runCardMutation(async () => {
+      await resumeCard(card.id);
+    }, 'Failed to resume card.');
+  };
+
+  const onArchiveCard = (card: Card) => {
+    void runCardMutation(async () => {
+      await archiveCard(card.id);
+    }, 'Failed to archive card.');
+  };
+
+  const onRestoreArchivedCard = (card: Card) => {
+    void runCardMutation(async () => {
+      await restoreArchivedCard(card.id);
+    }, 'Failed to restore card.');
+  };
+
   const onDeleteCard = (card: Card) => {
-    Alert.alert('Delete card?', 'This action cannot be undone.', [
+    Alert.alert('Delete card permanently?', 'This action cannot be undone.', [
       { text: 'Cancel', style: 'cancel' },
       {
-        text: 'Delete',
+        text: 'Delete permanently',
         style: 'destructive',
         onPress: () => {
-          void (async () => {
-            try {
-              setCardBusy(true);
-              setCardError(null);
-              await deleteCard(card.id);
+          void runCardMutation(async () => {
+            await deleteCard(card.id);
 
-              if (draftCard?.id === card.id) {
-                onStartNewCard();
-              }
-
-              await refreshCards();
-            } catch (error) {
-              setCardError(error instanceof Error ? error.message : 'Failed to delete card.');
-            } finally {
-              setCardBusy(false);
+            if (draftCard?.id === card.id) {
+              onStartNewCard();
             }
-          })();
+          }, 'Failed to delete card.');
         },
       },
     ]);
+  };
+
+  const onOpenCardActions = (card: Card) => {
+    const shareLink = card.shareSlug ? buildShareLink(card.shareSlug) : '';
+    const actions: Array<{ text: string; onPress?: () => void; style?: 'default' | 'cancel' | 'destructive' }> = [];
+
+    if (card.status === 'draft') {
+      actions.push({ text: 'Edit draft', onPress: () => onEditExistingCard(card) });
+      actions.push({ text: 'Publish', onPress: () => void onQuickPublishDraft(card) });
+      actions.push({ text: 'Archive', onPress: () => onArchiveCard(card) });
+      actions.push({ text: 'Delete permanently', style: 'destructive', onPress: () => onDeleteCard(card) });
+    }
+
+    if (card.status === 'active') {
+      actions.push({ text: 'Pause', onPress: () => onPauseCard(card) });
+      if (shareLink) {
+        actions.push({ text: 'Share', onPress: () => void onShareByLink(card.id, shareLink) });
+      }
+      actions.push({ text: 'Archive', onPress: () => onArchiveCard(card) });
+    }
+
+    if (card.status === 'paused') {
+      actions.push({ text: 'Resume', onPress: () => onResumeCard(card) });
+      actions.push({ text: 'Archive', onPress: () => onArchiveCard(card) });
+    }
+
+    if (card.status === 'archived') {
+      actions.push({ text: 'Restore to paused', onPress: () => onRestoreArchivedCard(card) });
+      actions.push({ text: 'Delete permanently', style: 'destructive', onPress: () => onDeleteCard(card) });
+    }
+
+    actions.push({ text: 'Cancel', style: 'cancel' });
+    Alert.alert(getCardTitle(card), 'Choose an action', actions);
   };
 
   const onContinueToMediaStep = async () => {
@@ -540,7 +606,7 @@ export default function HomeScreen() {
           ) : null}
         </ThemedView>
 
-        <Pressable style={styles.projectDotsTouch} onPress={() => onDeleteCard(card)} disabled={cardBusy}>
+        <Pressable style={styles.projectDotsTouch} onPress={() => onOpenCardActions(card)} disabled={cardBusy}>
           <ThemedText style={styles.projectDots}>⋮</ThemedText>
         </Pressable>
       </Pressable>
@@ -576,10 +642,14 @@ export default function HomeScreen() {
               <ThemedText style={styles.sectionHeader}>Drafts</ThemedText>
               <View style={styles.sectionList}>{renderCardList(draftCards, '', { allowPublish: true })}</View>
 
-              <ThemedText style={[styles.sectionHeader, styles.sectionGap]}>Published</ThemedText>
-              <View style={styles.sectionList}>
-                {renderCardList(publishedCards, '', { allowShare: true })}
-              </View>
+              <ThemedText style={[styles.sectionHeader, styles.sectionGap]}>Active</ThemedText>
+              <View style={styles.sectionList}>{renderCardList(activeCards, '', { allowShare: true })}</View>
+
+              <ThemedText style={[styles.sectionHeader, styles.sectionGap]}>Paused</ThemedText>
+              <View style={styles.sectionList}>{renderCardList(pausedCards, '')}</View>
+
+              <ThemedText style={[styles.sectionHeader, styles.sectionGap]}>Archived</ThemedText>
+              <View style={styles.sectionList}>{renderCardList(archivedCards, '')}</View>
             </ScrollView>
 
             <ThemedView style={styles.bottomCtaWrap}>
@@ -674,7 +744,7 @@ export default function HomeScreen() {
                         <Pressable
                           style={[styles.publishButton, styles.actionButtonHalf]}
                           onPress={() => void onPublishCard()}
-                          disabled={cardBusy || draftCard?.status === 'published'}>
+                          disabled={cardBusy || draftCard?.status === 'active'}>
                           {cardBusy ? (
                             <ActivityIndicator color="#ffffff" />
                           ) : (
