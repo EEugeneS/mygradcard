@@ -18,7 +18,7 @@ Required fields:
 - `mediaType: 'image' | 'video'`
 - `mediaPath: string`
 - `shareSlug: string`
-- `status: 'draft' | 'published'`
+- `status: 'draft' | 'active' | 'paused' | 'archived'`
 - `createdAt: Timestamp`
 - `updatedAt: Timestamp`
 
@@ -69,16 +69,22 @@ Implementation rule:
 States:
 
 - `draft`
-- `published`
+- `active`
+- `paused`
+- `archived`
 
-Allowed transition:
+Allowed transitions:
 
-- `draft -> published`
+- `draft -> active`
+- `active -> paused`
+- `paused -> active`
+- `active -> archived`
+- `paused -> archived`
+- `archived -> paused`
 
 Disallowed transitions in MVP:
 
-- `published -> draft`
-- `published -> published` with a different slug
+- Any transition not listed above
 
 Publish preconditions:
 
@@ -90,7 +96,7 @@ Publish preconditions:
 
 Publish write set:
 
-- `status = 'published'`
+- `status = 'active'`
 - `publishedAt = serverTimestamp()`
 - `updatedAt = serverTimestamp()`
 
@@ -104,4 +110,4 @@ Publish write set:
 
 - Web share page rendering.
 - Donations and Stripe hooks.
-- Card archive/delete lifecycle.
+- Hard-delete policy based on payment history.

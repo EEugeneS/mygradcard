@@ -85,13 +85,13 @@ const baseDraft = {
   publishedAt: null,
 };
 
-const basePublished = {
+const baseActive = {
   ...baseDraft,
-  id: 'card-published-1',
+  id: 'card-active-1',
   mediaUrl: 'https://cdn.example.com/card.jpg',
-  mediaPath: 'users/uid-1/cards/card-published-1/media.jpg',
-  shareSlug: 'published-slug-1',
-  status: 'published',
+  mediaPath: 'users/uid-1/cards/card-active-1/media.jpg',
+  shareSlug: 'active-slug-1',
+  status: 'active',
   shareCount: 0,
   publishedAt: { toDate: () => new Date() },
 };
@@ -119,7 +119,7 @@ describe('Card creation integration', () => {
     mockReserveShareSlug.mockResolvedValue('slug-123');
     mockPublishCard.mockResolvedValue({
       ...baseDraft,
-      status: 'published',
+      status: 'active',
       shareSlug: 'slug-123',
       shareCount: 0,
     });
@@ -227,9 +227,9 @@ describe('Card creation integration', () => {
   });
 
   it('records share on sharedAction and refreshes count in UI', async () => {
-    mockGetMyCards.mockResolvedValueOnce([basePublished]).mockResolvedValueOnce([
+    mockGetMyCards.mockResolvedValueOnce([baseActive]).mockResolvedValueOnce([
       {
-        ...basePublished,
+        ...baseActive,
         shareCount: 1,
       },
     ]);
@@ -240,7 +240,7 @@ describe('Card creation integration', () => {
 
     await waitFor(() => {
       expect(Share.share).toHaveBeenCalled();
-      expect(mockRecordCardShare).toHaveBeenCalledWith('card-published-1');
+      expect(mockRecordCardShare).toHaveBeenCalledWith('card-active-1');
     });
 
     expect(await screen.findByText('Shared 1 time')).toBeTruthy();
@@ -248,7 +248,7 @@ describe('Card creation integration', () => {
 
   it('does not record share on dismissedAction', async () => {
     (Share.share as jest.Mock).mockResolvedValueOnce({ action: 'dismissedAction' });
-    mockGetMyCards.mockResolvedValue([basePublished]);
+    mockGetMyCards.mockResolvedValue([baseActive]);
 
     render(<HomeScreen />);
 

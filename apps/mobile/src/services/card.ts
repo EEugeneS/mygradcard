@@ -19,6 +19,7 @@ import {
 	AttachCardMediaInput,
 	Card,
 	CardMediaType,
+	CardStatus,
 	CreateCardDraftInput,
 	PublishCardInput,
 } from "../types/card";
@@ -27,6 +28,26 @@ const CARDS_COLLECTION = "cards";
 const CARD_SLUGS_COLLECTION = "cardSlugs";
 const DEFAULT_SLUG_RETRY_COUNT = 5;
 const DEFAULT_SLUG_LENGTH = 8;
+
+const CARD_STATUS_TRANSITIONS: Record<CardStatus, CardStatus[]> = {
+	draft: ["active"],
+	active: ["paused", "archived"],
+	paused: ["active", "archived"],
+	archived: ["paused"],
+};
+
+function normalizeCardStatus(rawStatus: unknown): CardStatus {
+	if (rawStatus === "draft" || rawStatus === "active" || rawStatus === "paused" || rawStatus === "archived") {
+		return rawStatus;
+	}
+
+	// Backward-compat for existing docs written before status rename.
+	if (rawStatus === "published") {
+		return "active";
+	}
+
+	return "draft";
+}
 
 function mapCard(snapshot: DocumentSnapshot<DocumentData>): Card {
 	const data = snapshot.data();
@@ -44,7 +65,7 @@ function mapCard(snapshot: DocumentSnapshot<DocumentData>): Card {
 		mediaPath: data.mediaPath ?? "",
 		shareSlug: data.shareSlug ?? "",
 		shareCount: data.shareCount ?? 0,
-		status: data.status,
+		status: normalizeCardStatus(data.status),
 		createdAt: data.createdAt,
 		updatedAt: data.updatedAt,
 		publishedAt: data.publishedAt ?? null,
@@ -214,7 +235,7 @@ export async function reserveShareSlug(params: {
 }
 
 /**
- * Publish a draft card. This enforces the draft -> published transition.
+ * Publish a draft card. This enforces the draft -> active transition.
  */
 export async function publishCard(input: PublishCardInput): Promise<Card> {
 	assertNonEmpty(input.cardId, "cardId");
@@ -244,7 +265,7 @@ export async function publishCard(input: PublishCardInput): Promise<Card> {
 
 		await updateDoc(cardRef, {
 			shareSlug: input.shareSlug.trim(),
-			status: "published",
+			status: "active",
 			publishedAt: serverTimestamp(),
 			updatedAt: serverTimestamp(),
 		});
@@ -255,6 +276,52 @@ export async function publishCard(input: PublishCardInput): Promise<Card> {
 		const fbError = error as any;
 		throw new Error(fbError?.message || "Failed to publish card. Please try again.");
 	}
+}
+
+async function transitionCardStatus(cardId: string, toStatus: CardStatus): Promise<Card> {
+	assertNonEmpty(cardId, "cardId");
+
+	const cardRef = doc(db, CARDS_COLLECTION, cardId);
+
+	try {
+		const snapshot = await getDoc(cardRef);
+		if (!snapshot.exists()) {
+			throw new Error("Card not found.");
+		}
+
+		const card = mapCard(snapshot);
+		const allowedTransitions = CARD_STATUS_TRANSITIONS[card.status] ?? [];
+		if (!allowedTransitions.includes(toStatus)) {
+			throw new Error(`Invalid card status transition: ${card.status} -> ${toStatus}.`);
+		}
+
+		await updateDoc(cardRef, {
+			status: toStatus,
+			updatedAt: serverTimestamp(),
+		});
+
+		const updated = await getDoc(cardRef);
+		return mapCard(updated);
+	} catch (error) {
+		const fbError = error as any;
+		throw new Error(fbError?.message || "Failed to update card status. Please try again.");
+	}
+}
+
+export async function pauseCard(cardId: string): Promise<Card> {
+	return transitionCardStatus(cardId, "paused");
+}
+
+export async function resumeCard(cardId: string): Promise<Card> {
+	return transitionCardStatus(cardId, "active");
+}
+
+export async function archiveCard(cardId: string): Promise<Card> {
+	return transitionCardStatus(cardId, "archived");
+}
+
+export async function restoreArchivedCard(cardId: string): Promise<Card> {
+	return transitionCardStatus(cardId, "paused");
 }
 
 /**
@@ -299,6 +366,10 @@ export async function deleteCard(cardId: string): Promise<void> {
 		}
 
 		const card = mapCard(snapshot);
+		if (card.status === "active" || card.status === "paused") {
+			throw new Error("Only draft or archived cards can be deleted. Archive active cards first.");
+		}
+
 		if (card.shareSlug) {
 			await deleteDoc(doc(db, CARD_SLUGS_COLLECTION, card.shareSlug));
 		}

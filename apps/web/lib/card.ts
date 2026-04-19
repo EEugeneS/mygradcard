@@ -10,7 +10,7 @@ export interface PublicCard {
   message: string;
   mediaType: PublicCardMediaType;
   mediaUrl: string;
-  status: "draft" | "published";
+  status: "draft" | "active";
   shareSlug: string;
 }
 
@@ -23,7 +23,7 @@ function toPublicCard(doc: Record<string, unknown>, id: string): PublicCard {
     message: typeof doc.message === "string" ? doc.message : "",
     mediaType: doc.mediaType === "video" ? "video" : "image",
     mediaUrl: typeof doc.mediaUrl === "string" ? doc.mediaUrl : "",
-    status: doc.status === "published" ? "published" : "draft",
+    status: doc.status === "active" || doc.status === "published" ? "active" : "draft",
     shareSlug: typeof doc.shareSlug === "string" ? doc.shareSlug : "",
   };
 }
@@ -45,7 +45,7 @@ export async function getPublicCardBySlug(slug: string): Promise<PublicCard | nu
   const snapshot = snapshots.docs[0];
   const card = toPublicCard(snapshot.data(), snapshot.id);
 
-  if (card.status !== "published") {
+  if (card.status !== "active") {
     return null;
   }
 
