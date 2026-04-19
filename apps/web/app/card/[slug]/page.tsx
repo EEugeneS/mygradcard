@@ -169,7 +169,7 @@ export default function PublicCardPage() {
 
   return (
     <main className="min-h-screen bg-zinc-100 px-4 py-6">
-      <div className="mx-auto w-full max-w-md rounded-2xl bg-white p-5 shadow-sm ring-1 ring-black/5">
+      <div className="mx-auto w-full max-w-md max-h-screen overflow-y-auto rounded-2xl bg-white p-5 shadow-sm ring-1 ring-black/5">
         {state === "loading" ? (
           <p className="text-sm text-zinc-500">Loading card...</p>
         ) : null}
