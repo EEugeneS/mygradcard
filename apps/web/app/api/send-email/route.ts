@@ -1,5 +1,6 @@
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
+import { getAdminAuthClient, getAdminDb } from '@/lib/firebase-admin';
 
 // Lazy require nodemailer to avoid issues in environments without the package installed yet.
 let nodemailer: typeof import('nodemailer');
@@ -11,6 +12,7 @@ try {
 }
 
 type SendEmailBody = {
+  cardId: string;
   recipients: string[];
   subject: string;
   text: string;
@@ -29,9 +31,38 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Invalid JSON body.' }, { status: 400 });
   }
 
-  const { recipients, subject, text, html } = body;
+  const { cardId, recipients, subject, text, html } = body;
+  if (!cardId?.trim()) {
+    return NextResponse.json({ error: 'cardId required.' }, { status: 400 });
+  }
+
   if (!recipients || !Array.isArray(recipients) || recipients.length === 0) {
     return NextResponse.json({ error: 'recipients required.' }, { status: 400 });
+  }
+
+  const authHeader = req.headers.get('authorization') || req.headers.get('Authorization');
+  if (!authHeader?.startsWith('Bearer ')) {
+    return NextResponse.json({ error: 'Missing Authorization token.' }, { status: 401 });
+  }
+
+  const idToken = authHeader.slice(7).trim();
+  let uid = '';
+
+  try {
+    const decoded = await getAdminAuthClient().verifyIdToken(idToken);
+    uid = decoded.uid;
+  } catch {
+    return NextResponse.json({ error: 'Invalid auth token.' }, { status: 401 });
+  }
+
+  const cardSnapshot = await getAdminDb().collection('cards').doc(cardId.trim()).get();
+  if (!cardSnapshot.exists) {
+    return NextResponse.json({ error: 'Card not found.' }, { status: 404 });
+  }
+
+  const cardData = cardSnapshot.data() as { ownerUid?: string } | undefined;
+  if (!cardData?.ownerUid || cardData.ownerUid !== uid) {
+    return NextResponse.json({ error: 'Not allowed to send emails for this card.' }, { status: 403 });
   }
 
   // Use ADMIN_EMAIL_ALLOWLIST as the sender email, with FROM_EMAIL as fallback

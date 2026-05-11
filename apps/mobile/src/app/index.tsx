@@ -903,10 +903,17 @@ export default function HomeScreen() {
 
       const message = buildShareMessage(buildShareLink(onboardingCard.shareSlug));
       const subject = `${firstName} shared a card with you`;
+      const idToken = await user.getIdToken();
 
       // eslint-disable-next-line @typescript-eslint/no-var-requires
       const { sendCampaignEmails } = await import('@/services/email');
-      const res = await sendCampaignEmails({ recipients, subject, text: message });
+      const res = await sendCampaignEmails({
+        cardId: onboardingCard.id,
+        idToken,
+        recipients,
+        subject,
+        text: message,
+      });
 
       if (!res.ok) {
         setErrorMessage(res.error || 'Failed to send emails.');
@@ -940,11 +947,18 @@ export default function HomeScreen() {
 
       const message = buildShareMessage(campaignLink);
       const subject = `${firstName} shared a card with you`;
+      const idToken = await user.getIdToken();
 
       // call backend to send email
       // eslint-disable-next-line @typescript-eslint/no-var-requires
       const { sendCampaignEmails } = await import('@/services/email');
-      const res = await sendCampaignEmails({ recipients: campaignEmailRecipients, subject, text: message });
+      const res = await sendCampaignEmails({
+        cardId: campaignCard.id,
+        idToken,
+        recipients: campaignEmailRecipients,
+        subject,
+        text: message,
+      });
 
       if (!res.ok) {
         Alert.alert('Send failed', res.error || 'Failed to send emails.');
@@ -1232,7 +1246,7 @@ export default function HomeScreen() {
               <Pressable
                 style={[
                   styles.campaignEmailsSendButton,
-                  (campaignEmailRecipients.length === 0 || shareBusy) && styles.primaryButtonDisabled,
+                  (campaignEmailRecipients.length === 0 || shareBusy) && styles.buttonDisabled,
                 ]}
                 disabled={campaignEmailRecipients.length === 0 || shareBusy}
                 onPress={() => void onSendCampaignEmails()}>
