@@ -69,6 +69,7 @@ type Props = {
   onShareOnboardingCard: () => void;
   onCompleteContactsStep: () => void;
   onCompleteEmailsStep: () => void;
+  onSendOnboardingEmails: (recipients: string[]) => Promise<void>;
   onBackToProfile: () => void;
   onBackToCard: () => void;
   setLoginEmail: (value: string) => void;
@@ -108,6 +109,7 @@ export function AuthModal({
   onShareOnboardingCard,
   onCompleteContactsStep,
   onCompleteEmailsStep,
+  onSendOnboardingEmails,
   onBackToProfile,
   onBackToCard,
   setLoginEmail,
@@ -637,7 +639,10 @@ export function AuthModal({
                 </ThemedText>
               </ThemedView>
 
-              <Pressable style={[styles.emailsSendButton, styles.primaryButtonDisabled]} disabled>
+              <Pressable
+                style={[styles.emailsSendButton, (emailRecipients.length === 0 || busy) && styles.primaryButtonDisabled]}
+                disabled={emailRecipients.length === 0 || busy}
+                onPress={() => void onSendOnboardingEmails(emailRecipients)}>
                 <View style={styles.sendButtonContentRow}>
                   <MaterialCommunityIcons name="email-outline" size={18} color="#ffffff" />
                   <ThemedText style={styles.emailsSendButtonText}>{`Send to ${emailRecipients.length} People`}</ThemedText>

@@ -890,6 +890,42 @@ export default function HomeScreen() {
     setCampaignEmailRecipients((prev) => prev.filter((item) => item !== email));
   };
 
+  const onSendOnboardingEmails = async (recipients: string[]) => {
+    if (!user || !onboardingCard?.id || !onboardingCard.shareSlug || recipients.length === 0) {
+      setErrorMessage('Unable to send. Please complete your card first.');
+      return;
+    }
+
+    try {
+      setBusy(true);
+      setErrorMessage(null);
+
+      const message = buildShareMessage(buildShareLink(onboardingCard.shareSlug));
+      const subject = `${firstName} shared a card with you`;
+
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const { sendCampaignEmails } = await import('@/services/email');
+      const res = await sendCampaignEmails({ recipients, subject, text: message });
+
+      if (!res.ok) {
+        setErrorMessage(res.error || 'Failed to send emails.');
+        return;
+      }
+
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const { recordCardEmailShare } = await import('@/services/card');
+      await recordCardEmailShare(onboardingCard.id, recipients.length);
+
+      const updatedCard = await getCardById(onboardingCard.id);
+      setOnboardingCard(updatedCard);
+      await refreshCards();
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'Failed to send emails.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const onSendCampaignEmails = async () => {
     if (!user || !campaignCard?.id || !campaignLink || campaignEmailRecipients.length === 0) {
       Alert.alert('Unable to send', 'Make sure your card is ready and at least one recipient is added.');
@@ -997,6 +1033,7 @@ export default function HomeScreen() {
             onShareOnboardingCard={() => void onShareOnboardingCard()}
             onCompleteContactsStep={() => void onCompleteContactsStep()}
             onCompleteEmailsStep={() => void onCompleteEmailsStep()}
+            onSendOnboardingEmails={(recipients) => void onSendOnboardingEmails(recipients)}
             onBackToProfile={() => setAuthStage('profile')}
             onBackToCard={() => void onBackToOnboardingCard()}
             setLoginEmail={setLoginEmail}
