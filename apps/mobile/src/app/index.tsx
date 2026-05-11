@@ -258,6 +258,7 @@ export default function HomeScreen() {
   const campaignMessageCount = campaignCard?.messageShareCount ?? 0;
   const campaignEmailCount = campaignCard?.emailShareCount ?? 0;
   const onboardingMessageCount = onboardingCard?.messageShareCount ?? 0;
+  const onboardingEmailCount = onboardingCard?.emailShareCount ?? 0;
   const normalizedCampaignEmailInput = campaignEmailInput.trim().toLowerCase();
   const isCampaignEmailValid = /^[^\s@]+@[^\s@]+$/.test(normalizedCampaignEmailInput);
   const canAddCampaignRecipient =
@@ -890,6 +891,95 @@ export default function HomeScreen() {
     setCampaignEmailRecipients((prev) => prev.filter((item) => item !== email));
   };
 
+  const onSendOnboardingEmails = async (recipients: string[]): Promise<boolean> => {
+    if (!user || !onboardingCard?.id || !onboardingCard.shareSlug || recipients.length === 0) {
+      setErrorMessage('Unable to send. Please complete your card first.');
+      return false;
+    }
+
+    try {
+      setBusy(true);
+      setErrorMessage(null);
+
+      const message = buildShareMessage(buildShareLink(onboardingCard.shareSlug));
+      const subject = `${firstName} shared a card with you`;
+      const idToken = await user.getIdToken();
+
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const { sendCampaignEmails } = await import('@/services/email');
+      const res = await sendCampaignEmails({
+        cardId: onboardingCard.id,
+        idToken,
+        recipients,
+        subject,
+        text: message,
+      });
+
+      if (!res.ok) {
+        setErrorMessage(res.error || 'Failed to send emails.');
+        return false;
+      }
+
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const { recordCardEmailShare } = await import('@/services/card');
+      await recordCardEmailShare(onboardingCard.id, recipients.length);
+
+      const updatedCard = await getCardById(onboardingCard.id);
+      setOnboardingCard(updatedCard);
+      await refreshCards();
+      return true;
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'Failed to send emails.');
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onSendCampaignEmails = async () => {
+    if (!user || !campaignCard?.id || !campaignLink || campaignEmailRecipients.length === 0) {
+      Alert.alert('Unable to send', 'Make sure your card is ready and at least one recipient is added.');
+      return;
+    }
+
+    try {
+      setShareBusy(true);
+
+      const message = buildShareMessage(campaignLink);
+      const subject = `${firstName} shared a card with you`;
+      const idToken = await user.getIdToken();
+
+      // call backend to send email
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const { sendCampaignEmails } = await import('@/services/email');
+      const res = await sendCampaignEmails({
+        cardId: campaignCard.id,
+        idToken,
+        recipients: campaignEmailRecipients,
+        subject,
+        text: message,
+      });
+
+      if (!res.ok) {
+        Alert.alert('Send failed', res.error || 'Failed to send emails.');
+        return;
+      }
+
+      // record email shares
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const { recordCardEmailShare } = await import('@/services/card');
+      await recordCardEmailShare(campaignCard.id, campaignEmailRecipients.length);
+
+      await refreshCards();
+      onCloseCampaignEmailModal();
+      Alert.alert('Sent', `Sent to ${campaignEmailRecipients.length} people.`);
+    } catch (error) {
+      Alert.alert('Send failed', error instanceof Error ? error.message : 'Failed to send emails.');
+    } finally {
+      setShareBusy(false);
+    }
+  };
+
   const onBackToOnboardingCard = async () => {
     if (!user) {
       return;
@@ -960,6 +1050,7 @@ export default function HomeScreen() {
             onShareOnboardingCard={() => void onShareOnboardingCard()}
             onCompleteContactsStep={() => void onCompleteContactsStep()}
             onCompleteEmailsStep={() => void onCompleteEmailsStep()}
+            onSendOnboardingEmails={onSendOnboardingEmails}
             onBackToProfile={() => setAuthStage('profile')}
             onBackToCard={() => void onBackToOnboardingCard()}
             setLoginEmail={setLoginEmail}
@@ -970,6 +1061,7 @@ export default function HomeScreen() {
             setProfileSchool={setOnboardingSchool}
             setOnboardingPlans={setOnboardingPlans}
             campaignMessagesSent={onboardingMessageCount}
+            onboardingEmailsSent={onboardingEmailCount}
           />
         )}
 
@@ -1151,7 +1243,13 @@ export default function HomeScreen() {
                 </ThemedText>
               </View>
 
-              <Pressable style={[styles.campaignEmailsSendButton, styles.primaryButtonDisabled]} disabled>
+              <Pressable
+                style={[
+                  styles.campaignEmailsSendButton,
+                  (campaignEmailRecipients.length === 0 || shareBusy) && styles.buttonDisabled,
+                ]}
+                disabled={campaignEmailRecipients.length === 0 || shareBusy}
+                onPress={() => void onSendCampaignEmails()}>
                 <View style={styles.actionButtonRow}>
                   <MaterialCommunityIcons name="email-outline" size={18} color="#ffffff" />
                   <ThemedText style={styles.campaignEmailsSendButtonText}>{`Send to ${campaignEmailRecipients.length} People`}</ThemedText>

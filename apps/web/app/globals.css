@@ -6,6 +6,8 @@
   --foreground: #ffffff;
   --card-bg: #ffffff;
   --muted-text: #6b7280;
+  --font-display: 'Playfair Display', Georgia, 'Times New Roman', serif;
+  --font-ui: 'Poppins', 'Avenir Next', 'Segoe UI', Helvetica, Arial, sans-serif;
 }
 
 @theme inline {
@@ -13,11 +15,6 @@
   --color-foreground: var(--foreground);
   --font-sans: "Avenir Next", "Segoe UI", Helvetica, Arial, sans-serif;
   --font-mono: "SFMono-Regular", "SF Mono", Consolas, "Liberation Mono", monospace;
-}
-
-:root {
-  --font-display: 'Playfair Display', Georgia, 'Times New Roman', serif;
-  --font-ui: 'Poppins', 'Avenir Next', 'Segoe UI', Helvetica, Arial, sans-serif;
 }
 
 html,

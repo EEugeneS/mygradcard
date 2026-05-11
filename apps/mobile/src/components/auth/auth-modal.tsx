@@ -69,6 +69,7 @@ type Props = {
   onShareOnboardingCard: () => void;
   onCompleteContactsStep: () => void;
   onCompleteEmailsStep: () => void;
+  onSendOnboardingEmails: (recipients: string[]) => Promise<boolean>;
   onBackToProfile: () => void;
   onBackToCard: () => void;
   setLoginEmail: (value: string) => void;
@@ -79,6 +80,7 @@ type Props = {
   setProfileSchool: (value: string) => void;
   setOnboardingPlans: (value: string) => void;
   campaignMessagesSent: number;
+  onboardingEmailsSent: number;
 };
 
 export function AuthModal({
@@ -108,6 +110,7 @@ export function AuthModal({
   onShareOnboardingCard,
   onCompleteContactsStep,
   onCompleteEmailsStep,
+  onSendOnboardingEmails,
   onBackToProfile,
   onBackToCard,
   setLoginEmail,
@@ -118,6 +121,7 @@ export function AuthModal({
   setProfileSchool,
   setOnboardingPlans,
   campaignMessagesSent,
+  onboardingEmailsSent,
 }: Props) {
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [emailInput, setEmailInput] = useState('');
@@ -143,7 +147,7 @@ export function AuthModal({
   const canSubmitLogin = !!loginEmail.trim() && !!loginPassword;
   const stampDots = Array.from({ length: 24 });
   const templateYear = new Date().getFullYear();
-  const emailProgress = Math.min(emailRecipients.length, 5);
+  const emailProgress = Math.min(onboardingEmailsSent, 5);
   const normalizedEmailInput = emailInput.trim().toLowerCase();
   const isValidEmail = /^[^\s@]+@[^\s@]+$/.test(normalizedEmailInput);
   const canAddRecipient =
@@ -584,7 +588,7 @@ export function AuthModal({
               <ThemedView style={styles.emailsProgressCard}>
                 <View style={styles.emailsProgressHeader}>
                   <ThemedText style={styles.emailsProgressLabel}>Progress</ThemedText>
-                  <ThemedText style={styles.emailsProgressCount}>{`${emailRecipients.length}/5`}</ThemedText>
+                  <ThemedText style={styles.emailsProgressCount}>{`${onboardingEmailsSent}/5`}</ThemedText>
                 </View>
                 <ThemedView style={styles.emailsProgressTrack}>
                   <ThemedView style={[styles.emailsProgressFill, { width: `${emailProgress * 20}%` }]} />
@@ -637,7 +641,18 @@ export function AuthModal({
                 </ThemedText>
               </ThemedView>
 
-              <Pressable style={[styles.emailsSendButton, styles.primaryButtonDisabled]} disabled>
+              <Pressable
+                style={[styles.emailsSendButton, (emailRecipients.length === 0 || busy) && styles.primaryButtonDisabled]}
+                disabled={emailRecipients.length === 0 || busy}
+                onPress={() => {
+                  void (async () => {
+                    const didSend = await onSendOnboardingEmails(emailRecipients);
+                    if (didSend) {
+                      setEmailRecipients([]);
+                      setEmailInput('');
+                    }
+                  })();
+                }}>
                 <View style={styles.sendButtonContentRow}>
                   <MaterialCommunityIcons name="email-outline" size={18} color="#ffffff" />
                   <ThemedText style={styles.emailsSendButtonText}>{`Send to ${emailRecipients.length} People`}</ThemedText>
