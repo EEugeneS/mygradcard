@@ -5,6 +5,12 @@ export interface UserProfile {
   school: string;
   photoUrl: string;
   acceptedTerms: boolean;
+  onboardingCompleted?: boolean;
+  onboardingCardCompleted?: boolean;
+  onboardingStep?: 1 | 2 | 3 | 4 | 5;
+  onboardingCardId?: string;
+  campaignMessagesSent?: number;
+  campaignEmailsSent?: number;
   createdAt: any;
   updatedAt: any;
 }
@@ -25,4 +31,8 @@ export const AUTH_ERROR_MESSAGES: Record<string, string> = {
   'auth/invalid-credential': 'Invalid email or password.',
   'auth/operation-not-allowed': 'Operation not allowed.',
   'auth/too-many-requests': 'Too many failed attempts. Please try again later.',
+  'auth/requires-recent-login': 'Please sign in again before changing your password.',
+  'auth/no-current-user': 'Please sign in again to continue.',
+  'auth/missing-password': 'Current password is required.',
+  'auth/missing-new-password': 'New password is required.',
 };

@@ -1,31 +1,20 @@
-import { collection, getDocs, limit, query, where } from "firebase/firestore";
-
-import { db } from "@/lib/firebase";
-
 export type PublicCardMediaType = "image" | "video";
 
 export interface PublicCard {
   id: string;
+  ownerUid: string;
+  ownerName: string;
+  ownerPhotoUrl: string;
+  ownerSchool: string;
   title: string;
   message: string;
   mediaType: PublicCardMediaType;
   mediaUrl: string;
   status: "draft" | "active";
   shareSlug: string;
-}
-
-const CARDS_COLLECTION = "cards";
-
-function toPublicCard(doc: Record<string, unknown>, id: string): PublicCard {
-  return {
-    id,
-    title: typeof doc.title === "string" ? doc.title : "",
-    message: typeof doc.message === "string" ? doc.message : "",
-    mediaType: doc.mediaType === "video" ? "video" : "image",
-    mediaUrl: typeof doc.mediaUrl === "string" ? doc.mediaUrl : "",
-    status: doc.status === "active" || doc.status === "published" ? "active" : "draft",
-    shareSlug: typeof doc.shareSlug === "string" ? doc.shareSlug : "",
-  };
+  shareCount: number;
+  messageShareCount: number;
+  emailShareCount: number;
 }
 
 export async function getPublicCardBySlug(slug: string): Promise<PublicCard | null> {
@@ -34,20 +23,19 @@ export async function getPublicCardBySlug(slug: string): Promise<PublicCard | nu
     return null;
   }
 
-  const cardsRef = collection(db, CARDS_COLLECTION);
-  const cardsQuery = query(cardsRef, where("shareSlug", "==", trimmed), limit(1));
-  const snapshots = await getDocs(cardsQuery);
+  const response = await fetch(`/api/cards/${encodeURIComponent(trimmed)}`, {
+    cache: "no-store",
+  });
 
-  if (snapshots.empty) {
+  if (response.status === 404) {
     return null;
   }
 
-  const snapshot = snapshots.docs[0];
-  const card = toPublicCard(snapshot.data(), snapshot.id);
-
-  if (card.status !== "active") {
-    return null;
+  if (!response.ok) {
+    const payload = (await response.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(payload?.error || "Unable to load card.");
   }
 
-  return card;
+  const payload = (await response.json()) as { card: PublicCard };
+  return payload.card;
 }

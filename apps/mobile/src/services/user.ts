@@ -2,6 +2,7 @@ import { db } from "../lib/firebase";
 import {
   doc,
   getDoc,
+  increment,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -17,6 +18,7 @@ export async function createUserProfile(params: {
   uid: string;
   email: string;
   acceptedTerms: boolean;
+  name?: string;
 }): Promise<UserProfile> {
   const userRef = doc(db, "users", params.uid);
 
@@ -27,14 +29,22 @@ export async function createUserProfile(params: {
       return existingUser.data() as UserProfile;
     }
 
+    const name = params.name?.trim() ?? "";
+
     // Create new user profile
     const newProfile = {
       uid: params.uid,
       email: params.email,
-      name: "",
+      name,
       school: "",
       photoUrl: "",
       acceptedTerms: params.acceptedTerms,
+      onboardingCompleted: false,
+      onboardingCardCompleted: false,
+      onboardingStep: 1,
+      onboardingCardId: "",
+      campaignMessagesSent: 0,
+      campaignEmailsSent: 0,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
@@ -80,6 +90,13 @@ export async function updateUserProfile(params: {
   name: string;
   school: string;
   photoUrl?: string;
+  acceptedTerms?: boolean;
+  onboardingCompleted?: boolean;
+  onboardingCardCompleted?: boolean;
+  onboardingStep?: 1 | 2 | 3 | 4 | 5;
+  onboardingCardId?: string;
+  campaignMessagesSent?: number;
+  campaignEmailsSent?: number;
 }): Promise<UserProfile> {
   try {
     const userRef = doc(db, "users", params.uid);
@@ -88,6 +105,19 @@ export async function updateUserProfile(params: {
       name: params.name,
       school: params.school,
       ...(params.photoUrl !== undefined ? { photoUrl: params.photoUrl } : {}),
+      ...(params.acceptedTerms !== undefined ? { acceptedTerms: params.acceptedTerms } : {}),
+      ...(params.onboardingCompleted !== undefined
+        ? { onboardingCompleted: params.onboardingCompleted }
+        : {}),
+      ...(params.onboardingCardCompleted !== undefined
+        ? { onboardingCardCompleted: params.onboardingCardCompleted }
+        : {}),
+      ...(params.onboardingStep !== undefined ? { onboardingStep: params.onboardingStep } : {}),
+      ...(params.onboardingCardId !== undefined ? { onboardingCardId: params.onboardingCardId } : {}),
+      ...(params.campaignMessagesSent !== undefined
+        ? { campaignMessagesSent: params.campaignMessagesSent }
+        : {}),
+      ...(params.campaignEmailsSent !== undefined ? { campaignEmailsSent: params.campaignEmailsSent } : {}),
       updatedAt: serverTimestamp(),
     });
 
@@ -98,6 +128,24 @@ export async function updateUserProfile(params: {
     const fbError = error as any;
     throw new Error(
       fbError?.message || "Failed to update user profile. Please try again."
+    );
+  }
+}
+
+/**
+ * Increment the campaign text-message counter for a user.
+ */
+export async function incrementCampaignMessagesSent(uid: string): Promise<void> {
+  try {
+    const userRef = doc(db, "users", uid);
+    await updateDoc(userRef, {
+      campaignMessagesSent: increment(1),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    const fbError = error as any;
+    throw new Error(
+      fbError?.message || "Failed to update message count. Please try again."
     );
   }
 }

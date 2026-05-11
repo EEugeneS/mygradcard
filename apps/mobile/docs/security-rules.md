@@ -20,7 +20,7 @@ service cloud.firestore {
       allow read, write: if request.auth.uid == uid;
     }
 
-    // Cards collection: owner write, all read (published cards)
+    // Cards collection: owner write, public read (published cards)
     match /cards/{cardId} {
       allow create: if request.auth != null &&
                        request.auth.uid == request.resource.data.ownerUid &&
@@ -30,7 +30,7 @@ service cloud.firestore {
       allow update: if request.auth != null &&
                        request.auth.uid == resource.data.ownerUid;
 
-      allow read: if true; // Published cards are public; can add filter later
+      allow read: if resource.data.status == 'active';
     }
 
     // CardSlugs collection: reserve slug on first write

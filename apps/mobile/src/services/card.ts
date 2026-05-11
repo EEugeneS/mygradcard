@@ -65,6 +65,8 @@ function mapCard(snapshot: DocumentSnapshot<DocumentData>): Card {
 		mediaPath: data.mediaPath ?? "",
 		shareSlug: data.shareSlug ?? "",
 		shareCount: data.shareCount ?? 0,
+		messageShareCount: data.messageShareCount ?? 0,
+		emailShareCount: data.emailShareCount ?? 0,
 		status: normalizeCardStatus(data.status),
 		createdAt: data.createdAt,
 		updatedAt: data.updatedAt,
@@ -109,6 +111,8 @@ export async function createCardDraft(input: CreateCardDraftInput): Promise<Card
 		mediaPath: "",
 		shareSlug: "",
 		shareCount: 0,
+		messageShareCount: 0,
+		emailShareCount: 0,
 		status: "draft",
 		createdAt: serverTimestamp(),
 		updatedAt: serverTimestamp(),
@@ -148,6 +152,63 @@ export async function attachCardMedia(input: AttachCardMediaInput): Promise<Card
 	} catch (error) {
 		const fbError = error as any;
 		throw new Error(fbError?.message || "Failed to attach card media. Please try again.");
+	}
+}
+
+/**
+ * Fetch a single card by id.
+ */
+export async function getCardById(cardId: string): Promise<Card> {
+	assertNonEmpty(cardId, "cardId");
+
+	try {
+		const snapshot = await getDoc(doc(db, CARDS_COLLECTION, cardId));
+		if (!snapshot.exists()) {
+			throw new Error("Card not found.");
+		}
+
+		return mapCard(snapshot);
+	} catch (error) {
+		const fbError = error as any;
+		throw new Error(fbError?.message || "Failed to fetch card. Please try again.");
+	}
+}
+
+/**
+ * Update card content without changing its slug or share count.
+ */
+export async function updateCardContent(params: {
+	cardId: string;
+	title: string;
+	message: string;
+}): Promise<Card> {
+	assertNonEmpty(params.cardId, "cardId");
+	assertNonEmpty(params.message, "message");
+
+	const cardRef = doc(db, CARDS_COLLECTION, params.cardId);
+
+	try {
+		const snapshot = await getDoc(cardRef);
+		if (!snapshot.exists()) {
+			throw new Error("Card not found.");
+		}
+
+		const card = mapCard(snapshot);
+		if (card.status === "archived") {
+			throw new Error("Archived cards cannot be edited.");
+		}
+
+		await updateDoc(cardRef, {
+			title: params.title.trim(),
+			message: params.message.trim(),
+			updatedAt: serverTimestamp(),
+		});
+
+		const updated = await getDoc(cardRef);
+		return mapCard(updated);
+	} catch (error) {
+		const fbError = error as any;
+		throw new Error(fbError?.message || "Failed to update card. Please try again.");
 	}
 }
 
@@ -391,6 +452,7 @@ export async function recordCardShare(cardId: string): Promise<void> {
 
 	try {
 		await updateDoc(cardRef, {
+			messageShareCount: increment(1),
 			shareCount: increment(1),
 			updatedAt: serverTimestamp(),
 		});
@@ -400,4 +462,3 @@ export async function recordCardShare(cardId: string): Promise<void> {
 		console.warn("Failed to record share:", fbError?.message);
 	}
 }
-

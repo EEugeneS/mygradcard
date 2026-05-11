@@ -26,6 +26,7 @@ function mapPayment(snapshot: DocumentSnapshot<DocumentData>): PaymentRecord {
     id: snapshot.id,
     paymentIntentId: typeof data.paymentIntentId === 'string' ? data.paymentIntentId : snapshot.id,
     cardId: typeof data.cardId === 'string' ? data.cardId : '',
+    ownerId: typeof data.ownerId === 'string' ? data.ownerId : '',
     donorName: typeof data.donorName === 'string' ? data.donorName : 'Anonymous donor',
     amount: typeof data.amount === 'number' ? data.amount : 0,
     currency: typeof data.currency === 'string' ? data.currency : 'usd',
@@ -40,17 +41,16 @@ function mapPayment(snapshot: DocumentSnapshot<DocumentData>): PaymentRecord {
   };
 }
 
-export async function getPaymentsByCardIds(cardIds: string[]): Promise<PaymentRecord[]> {
-  if (cardIds.length === 0) {
+export async function getPaymentsByOwnerId(ownerId: string): Promise<PaymentRecord[]> {
+  const trimmedOwnerId = ownerId.trim();
+  if (!trimmedOwnerId) {
     return [];
   }
 
-  const snapshots = await Promise.all(
-    cardIds.map((cardId) =>
-      getDocs(query(collection(db, PAYMENTS_COLLECTION), where('cardId', '==', cardId)))
-    )
+  const snapshot = await getDocs(
+    query(collection(db, PAYMENTS_COLLECTION), where('ownerId', '==', trimmedOwnerId))
   );
 
-  const payments = snapshots.flatMap((snapshot) => snapshot.docs.map((docSnapshot) => mapPayment(docSnapshot)));
+  const payments = snapshot.docs.map((docSnapshot) => mapPayment(docSnapshot));
   return payments.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
 }

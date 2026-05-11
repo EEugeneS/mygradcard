@@ -4,6 +4,7 @@ export interface PaymentRecord {
   id: string;
   paymentIntentId: string;
   cardId: string;
+  ownerId: string;
   donorName: string;
   amount: number;
   currency: string;

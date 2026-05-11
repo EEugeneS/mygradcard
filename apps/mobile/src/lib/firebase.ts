@@ -3,7 +3,7 @@ import {
   getAuth,
   initializeAuth,
 } from "firebase/auth";
-import { getFirestore } from "firebase/firestore";
+import { getFirestore, initializeFirestore } from "firebase/firestore";
 import { getStorage } from "firebase/storage";
 import ReactNativeAsyncStorage from "@react-native-async-storage/async-storage";
 import { Platform } from "react-native";
@@ -52,7 +52,21 @@ const auth =
       })();
 
 export { auth };
-export const db = getFirestore(app);
+export const db =
+  Platform.OS === "web"
+    ? getFirestore(app)
+    : (() => {
+        try {
+          return initializeFirestore(app, {
+            // React Native can be unstable with WebChannel streams on some iOS networks.
+            experimentalAutoDetectLongPolling: true,
+            useFetchStreams: false,
+          });
+        } catch {
+          // During Fast Refresh, Firestore may already be initialized.
+          return getFirestore(app);
+        }
+      })();
 export const storage = getStorage(app);
 
 export default app;

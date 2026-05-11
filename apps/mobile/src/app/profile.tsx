@@ -1,16 +1,15 @@
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   TextInput,
+  View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -19,6 +18,7 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
 import { useAuth } from '@/hooks/use-auth';
+import { changePasswordWithCurrent } from '@/services/auth';
 import { uploadProfileImage } from '@/services/storage';
 import { getUserProfile, updateUserProfile } from '@/services/user';
 
@@ -26,52 +26,122 @@ export default function ProfileScreen() {
   const { user, logout } = useAuth();
   const router = useRouter();
 
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [passwordBusy, setPasswordBusy] = useState(false);
+
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [school, setSchool] = useState('');
   const [photoUrl, setPhotoUrl] = useState('');
 
   const [editVisible, setEditVisible] = useState(false);
-  const [saving, setSaving] = useState(false);
-
-  const [editFirstName, setEditFirstName] = useState('');
-  const [editLastName, setEditLastName] = useState('');
+  const [editName, setEditName] = useState('');
   const [editSchool, setEditSchool] = useState('');
-  const [editImageUri, setEditImageUri] = useState<string | null>(null);
+
+  const [passwordExpanded, setPasswordExpanded] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
 
   useEffect(() => {
     const loadProfile = async () => {
       if (!user) {
         setName('');
         setEmail('');
+        setSchool('');
+        setPhotoUrl('');
         return;
       }
 
-      const profile = await getUserProfile(user.uid);
-      setName(profile?.name?.trim() || user.email?.split('@')[0] || 'User');
-      setEmail(profile?.email || user.email || '');
-      setSchool(profile?.school || '');
-      setPhotoUrl(profile?.photoUrl || '');
+      try {
+        setLoading(true);
+        const profile = await getUserProfile(user.uid);
+        const profileName = profile?.name?.trim() || user.email?.split('@')[0] || 'User';
+        setName(profileName);
+        setEmail(profile?.email || user.email || '');
+        setSchool(profile?.school || '');
+        setPhotoUrl(profile?.photoUrl || '');
+        setEditName(profileName);
+        setEditSchool(profile?.school || '');
+      } catch (error) {
+        Alert.alert('Load failed', error instanceof Error ? error.message : 'Unable to load profile.');
+      } finally {
+        setLoading(false);
+      }
     };
 
     void loadProfile();
   }, [user]);
 
-  const openEditModal = () => {
-    const parts = name.trim().split(' ').filter(Boolean);
-    setEditFirstName(parts[0] || '');
-    setEditLastName(parts.slice(1).join(' '));
+  const initials = useMemo(() => {
+    const trimmed = name.trim();
+    if (!trimmed) {
+      return 'U';
+    }
+
+    const parts = trimmed.split(' ').filter(Boolean);
+    if (parts.length === 1) {
+      return parts[0][0]?.toUpperCase() || 'U';
+    }
+
+    return `${parts[0][0] || ''}${parts[1][0] || ''}`.toUpperCase();
+  }, [name]);
+
+  const onToggleEdit = () => {
+    if (saving) {
+      return;
+    }
+
+    if (editVisible) {
+      setEditVisible(false);
+      setEditName(name);
+      setEditSchool(school);
+      return;
+    }
+
+    setEditName(name);
     setEditSchool(school);
-    setEditImageUri(photoUrl || null);
     setEditVisible(true);
   };
 
-  const closeEditModal = () => {
-    if (saving) return;
-    setEditVisible(false);
+  const onSaveProfile = async () => {
+    if (!user) {
+      return;
+    }
+
+    const nextName = editName.trim();
+    const nextSchool = editSchool.trim();
+
+    if (!nextName) {
+      Alert.alert('Missing name', 'Please enter your full name.');
+      return;
+    }
+
+    try {
+      setSaving(true);
+      const updated = await updateUserProfile({
+        uid: user.uid,
+        name: nextName,
+        school: nextSchool,
+      });
+
+      setName(updated.name || nextName);
+      setSchool(updated.school || nextSchool);
+      setEditVisible(false);
+    } catch (error) {
+      Alert.alert('Save failed', error instanceof Error ? error.message : 'Unable to save profile.');
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const onPickImage = async () => {
+  const onPickProfilePhoto = async () => {
+    if (!user || photoBusy) {
+      return;
+    }
+
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!permission.granted) {
       Alert.alert('Permission required', 'Please allow photo access to upload a profile image.');
@@ -81,73 +151,96 @@ export default function ProfileScreen() {
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
       allowsEditing: true,
-      quality: 0.8,
+      quality: 0.85,
       aspect: [1, 1],
     });
 
-    if (!result.canceled && result.assets?.[0]?.uri) {
-      setEditImageUri(result.assets[0].uri);
-    }
-  };
-
-  const onSaveProfile = async () => {
-    if (!user) return;
-
-    const first = editFirstName.trim();
-    const last = editLastName.trim();
-    const fullName = `${first} ${last}`.trim();
-
-    if (!first || !last) {
-      Alert.alert('Missing name', 'Please fill in both first and last name.');
+    if (result.canceled || !result.assets?.[0]?.uri) {
       return;
     }
 
     try {
-      setSaving(true);
-
-      let nextPhotoUrl = photoUrl;
-      if (editImageUri && editImageUri !== photoUrl) {
-        // Upload local image URI to Firebase Storage and save returned URL.
-        nextPhotoUrl = await uploadProfileImage({ uid: user.uid, imageUri: editImageUri });
-      }
+      setPhotoBusy(true);
+      const uploadedUrl = await uploadProfileImage({
+        uid: user.uid,
+        imageUri: result.assets[0].uri,
+      });
 
       const updated = await updateUserProfile({
         uid: user.uid,
-        name: fullName,
-        school: editSchool.trim(),
-        photoUrl: nextPhotoUrl,
+        name: name.trim() || 'User',
+        school: school.trim(),
+        photoUrl: uploadedUrl,
       });
 
-      setName(updated.name || fullName);
-      setSchool(updated.school || editSchool.trim());
-      setPhotoUrl(updated.photoUrl || nextPhotoUrl || '');
-      setEditVisible(false);
+      setPhotoUrl(updated.photoUrl || uploadedUrl);
     } catch (error) {
-      Alert.alert('Save failed', error instanceof Error ? error.message : 'Unable to save profile.');
+      Alert.alert('Upload failed', error instanceof Error ? error.message : 'Unable to update profile photo.');
     } finally {
-      setSaving(false);
+      setPhotoBusy(false);
     }
   };
 
-  const initials = useMemo(() => {
-    if (!name.trim()) {
-      return 'U';
+  const resetPasswordInputs = () => {
+    setCurrentPassword('');
+    setNewPassword('');
+    setConfirmPassword('');
+  };
+
+  const onCancelPasswordEdit = () => {
+    if (passwordBusy) {
+      return;
     }
-    const parts = name.trim().split(' ');
-    if (parts.length === 1) {
-      return parts[0][0]?.toUpperCase() || 'U';
+    setPasswordExpanded(false);
+    resetPasswordInputs();
+  };
+
+  const onUpdatePassword = async () => {
+    if (passwordBusy) {
+      return;
     }
-    return `${parts[0][0] || ''}${parts[1][0] || ''}`.toUpperCase();
-  }, [name]);
+
+    if (!currentPassword.trim()) {
+      Alert.alert('Missing current password', 'Please enter your current password.');
+      return;
+    }
+
+    if (!newPassword.trim()) {
+      Alert.alert('Missing new password', 'Please enter a new password.');
+      return;
+    }
+
+    if (newPassword.length < 6) {
+      Alert.alert('Weak password', 'New password must be at least 6 characters.');
+      return;
+    }
+
+    if (newPassword !== confirmPassword) {
+      Alert.alert('Password mismatch', 'Confirm password must match new password.');
+      return;
+    }
+
+    try {
+      setPasswordBusy(true);
+      await changePasswordWithCurrent(currentPassword, newPassword);
+      Alert.alert('Password updated', 'Your password has been updated successfully.');
+      setPasswordExpanded(false);
+      resetPasswordInputs();
+    } catch (error) {
+      Alert.alert('Update failed', error instanceof Error ? error.message : 'Unable to update password.');
+    } finally {
+      setPasswordBusy(false);
+    }
+  };
 
   if (!user) {
     return (
       <ThemedView style={styles.container}>
         <SafeAreaView style={styles.safeArea}>
           <ThemedView style={styles.centerBox}>
-            <ThemedText style={styles.title}>Profile</ThemedText>
+            <ThemedText style={styles.pageTitle}>Profile</ThemedText>
             <ThemedText style={styles.subtitle}>
-              Sign in from the Fundraising tab to view and edit your profile.
+              Sign in first to view and update your profile.
             </ThemedText>
             <Pressable style={styles.primaryButton} onPress={() => router.push('/')}>
               <ThemedText style={styles.primaryButtonText}>Go to Sign in</ThemedText>
@@ -161,108 +254,180 @@ export default function ProfileScreen() {
   return (
     <ThemedView style={styles.container}>
       <SafeAreaView style={styles.safeArea}>
-        <ThemedText style={styles.title}>Profile</ThemedText>
+        {loading ? (
+          <ThemedView style={styles.centerBox}>
+            <ActivityIndicator size="large" color="#4f46e5" />
+            <ThemedText style={styles.subtitle}>Loading profile...</ThemedText>
+          </ThemedView>
+        ) : (
+          <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+            <View style={styles.headerRow}>
+              <ThemedText style={styles.pageTitle}>Profile</ThemedText>
+              <MaterialCommunityIcons name="cog-outline" size={22} color="#6b7280" />
+            </View>
 
-        <ThemedView style={styles.profileCard}>
-          {photoUrl ? (
-            <Image source={{ uri: photoUrl }} style={styles.avatarImage} contentFit="cover" />
-          ) : (
-            <ThemedView style={styles.avatar}>
-              <ThemedText style={styles.avatarText}>{initials}</ThemedText>
-            </ThemedView>
-          )}
+            <ThemedView style={styles.profileCard}>
+              <View style={styles.avatarWrap}>
+                {photoUrl ? (
+                  <Image source={{ uri: photoUrl }} style={styles.avatarImage} contentFit="cover" />
+                ) : (
+                  <ThemedView style={styles.avatarFallback}>
+                    <ThemedText style={styles.avatarText}>{initials}</ThemedText>
+                  </ThemedView>
+                )}
 
-          <ThemedText style={styles.name} numberOfLines={2}>
-            {name}
-          </ThemedText>
-          <ThemedText style={styles.email} numberOfLines={2}>
-            {email}
-          </ThemedText>
-          <ThemedText style={styles.school} numberOfLines={2}>
-            {school || 'No school added yet'}
-          </ThemedText>
+                <Pressable style={styles.avatarCameraButton} onPress={() => void onPickProfilePhoto()} disabled={photoBusy}>
+                  {photoBusy ? (
+                    <ActivityIndicator color="#ffffff" size="small" />
+                  ) : (
+                    <MaterialCommunityIcons name="camera-outline" size={18} color="#ffffff" />
+                  )}
+                </Pressable>
+              </View>
 
-          <Pressable style={styles.secondaryButton} onPress={openEditModal}>
-            <ThemedText style={styles.secondaryButtonText}>Edit profile</ThemedText>
-          </Pressable>
-        </ThemedView>
+              {!editVisible ? (
+                <>
+                  <ThemedText style={styles.profileName} numberOfLines={1}>
+                    {name || 'User'}
+                  </ThemedText>
+                  <ThemedText style={styles.profileMeta} numberOfLines={1}>
+                    {email}
+                  </ThemedText>
+                  <ThemedText style={styles.profileMeta} numberOfLines={1}>
+                    {school || 'Add your school'}
+                  </ThemedText>
+                </>
+              ) : null}
 
-        <Pressable
-          style={styles.logoutButton}
-          onPress={() => {
-            void logout();
-          }}>
-          <ThemedText style={styles.logoutText}>Sign out</ThemedText>
-        </Pressable>
+              {!editVisible ? (
+                <Pressable style={styles.editProfileButton} onPress={onToggleEdit}>
+                  <ThemedText style={styles.editProfileButtonText}>Edit Profile</ThemedText>
+                </Pressable>
+              ) : null}
 
-        <Modal
-          visible={editVisible}
-          transparent
-          animationType="slide"
-          onRequestClose={closeEditModal}>
-          <ThemedView style={styles.modalBackdrop}>
-            <Pressable style={styles.modalBackdropTouch} onPress={closeEditModal} />
-
-            <KeyboardAvoidingView
-              behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-              keyboardVerticalOffset={16}
-              style={styles.modalWrap}>
-              <ThemedView style={styles.modalCard}>
-                <ThemedView style={styles.modalHeader}>
-                  <ThemedText style={styles.modalTitle}>Edit profile</ThemedText>
-                  <Pressable onPress={closeEditModal}>
-                    <ThemedText style={styles.closeText}>Close</ThemedText>
-                  </Pressable>
-                </ThemedView>
-
-                <ScrollView
-                  contentContainerStyle={styles.modalContent}
-                  keyboardShouldPersistTaps="handled"
-                  showsVerticalScrollIndicator={false}>
-                  <Pressable style={styles.photoPicker} onPress={onPickImage}>
-                    {editImageUri ? (
-                      <Image source={{ uri: editImageUri }} style={styles.photoPickerImage} contentFit="cover" />
-                    ) : (
-                      <ThemedText style={styles.photoPickerText}>Upload profile photo</ThemedText>
-                    )}
-                  </Pressable>
-
+              {editVisible ? (
+                <View style={styles.inlineEditSection}>
+                  <View style={styles.inlineFieldLabelRow}>
+                    <MaterialCommunityIcons name="account-outline" size={16} color="#374151" />
+                    <ThemedText style={styles.inlineFieldLabel}>Full Name</ThemedText>
+                  </View>
                   <TextInput
-                    value={editFirstName}
-                    onChangeText={setEditFirstName}
-                    placeholder="First Name"
-                    style={styles.input}
+                    value={editName}
+                    onChangeText={setEditName}
+                    placeholder="Austin Saunders"
+                    placeholderTextColor="#9ca3af"
+                    style={styles.inlineInput}
                   />
-                  <TextInput
-                    value={editLastName}
-                    onChangeText={setEditLastName}
-                    placeholder="Last Name"
-                    style={styles.input}
-                  />
+
+                  <View style={styles.inlineFieldLabelRow}>
+                    <MaterialCommunityIcons name="school-outline" size={16} color="#374151" />
+                    <ThemedText style={styles.inlineFieldLabel}>School</ThemedText>
+                  </View>
                   <TextInput
                     value={editSchool}
                     onChangeText={setEditSchool}
-                    placeholder="School"
-                    style={styles.input}
+                    placeholder="Pinecrest High School"
+                    placeholderTextColor="#9ca3af"
+                    style={styles.inlineInput}
                   />
-                </ScrollView>
 
-                <ThemedView style={styles.modalActions}>
-                  <Pressable style={styles.cancelButton} onPress={closeEditModal} disabled={saving}>
-                    <ThemedText style={styles.cancelButtonText}>Exit</ThemedText>
-                  </Pressable>
-                  <Pressable style={styles.saveButton} onPress={() => void onSaveProfile()} disabled={saving}>
-                    {saving ? (
-                      <ActivityIndicator color="#ffffff" />
-                    ) : (
-                      <ThemedText style={styles.saveButtonText}>Save changes</ThemedText>
-                    )}
-                  </Pressable>
-                </ThemedView>
-              </ThemedView>
-            </KeyboardAvoidingView>
-          </ThemedView>
-        </Modal>
+                  <View style={styles.inlineFieldLabelRow}>
+                    <MaterialCommunityIcons name="email-outline" size={16} color="#374151" />
+                    <ThemedText style={styles.inlineFieldLabel}>Email</ThemedText>
+                  </View>
+                  <TextInput
+                    value={email}
+                    editable={false}
+                    selectTextOnFocus={false}
+                    style={[styles.inlineInput, styles.inlineInputDisabled]}
+                  />
+
+                  <View style={styles.inlineActionsRow}>
+                    <Pressable style={styles.inlineCancelButton} onPress={onToggleEdit} disabled={saving}>
+                      <ThemedText style={styles.inlineCancelButtonText}>Cancel</ThemedText>
+                    </Pressable>
+                    <Pressable style={styles.inlineSaveButton} onPress={() => void onSaveProfile()} disabled={saving}>
+                      {saving ? (
+                        <ActivityIndicator color="#ffffff" size="small" />
+                      ) : (
+                        <ThemedText style={styles.inlineSaveButtonText}>Save Changes</ThemedText>
+                      )}
+                    </Pressable>
+                  </View>
+                </View>
+              ) : null}
+            </ThemedView>
+
+            <ThemedView style={styles.securityCard}>
+              <View style={styles.securityTitleRow}>
+                <MaterialCommunityIcons name="lock-outline" size={20} color="#111827" />
+                <ThemedText style={styles.securityTitle}>Security</ThemedText>
+              </View>
+
+              {!passwordExpanded ? (
+                <Pressable style={styles.securityPrimaryButton} onPress={() => setPasswordExpanded(true)}>
+                  <ThemedText style={styles.securityPrimaryButtonText}>Change Password</ThemedText>
+                </Pressable>
+              ) : (
+                <View style={styles.passwordSection}>
+                  <ThemedText style={styles.inlineFieldLabel}>Current Password</ThemedText>
+                  <TextInput
+                    value={currentPassword}
+                    onChangeText={setCurrentPassword}
+                    placeholder="Current password"
+                    placeholderTextColor="#9ca3af"
+                    secureTextEntry
+                    style={styles.inlineInput}
+                  />
+
+                  <ThemedText style={styles.inlineFieldLabel}>New Password</ThemedText>
+                  <TextInput
+                    value={newPassword}
+                    onChangeText={setNewPassword}
+                    placeholder="New password"
+                    placeholderTextColor="#9ca3af"
+                    secureTextEntry
+                    style={styles.inlineInput}
+                  />
+
+                  <ThemedText style={styles.inlineFieldLabel}>Confirm New Password</ThemedText>
+                  <TextInput
+                    value={confirmPassword}
+                    onChangeText={setConfirmPassword}
+                    placeholder="Confirm new password"
+                    placeholderTextColor="#9ca3af"
+                    secureTextEntry
+                    style={styles.inlineInput}
+                  />
+
+                  <View style={styles.inlineActionsRow}>
+                    <Pressable style={styles.inlineCancelButton} onPress={onCancelPasswordEdit} disabled={passwordBusy}>
+                      <ThemedText style={styles.inlineCancelButtonText}>Cancel</ThemedText>
+                    </Pressable>
+                    <Pressable style={styles.securityUpdateButton} onPress={() => void onUpdatePassword()} disabled={passwordBusy}>
+                      {passwordBusy ? (
+                        <ActivityIndicator color="#ffffff" size="small" />
+                      ) : (
+                        <ThemedText style={styles.securityUpdateButtonText}>Update Password</ThemedText>
+                      )}
+                    </Pressable>
+                  </View>
+                </View>
+              )}
+            </ThemedView>
+
+            <Pressable
+              style={styles.signOutButton}
+              onPress={() => {
+                void logout();
+              }}>
+              <View style={styles.signOutLabelRow}>
+                <MaterialCommunityIcons name="logout-variant" size={20} color="#e11d48" />
+                <ThemedText style={styles.signOutButtonText}>Sign Out</ThemedText>
+              </View>
+            </Pressable>
+          </ScrollView>
+        )}
       </SafeAreaView>
     </ThemedView>
   );
@@ -271,232 +436,281 @@ export default function ProfileScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f3f2ef',
+    backgroundColor: '#efedf7',
   },
   safeArea: {
     flex: 1,
     paddingHorizontal: Spacing.three,
     paddingTop: Spacing.two,
+  },
+  scrollContent: {
     gap: Spacing.three,
+    paddingBottom: 120,
   },
   centerBox: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: Spacing.three,
+    gap: 12,
   },
-  title: {
-    fontSize: 34,
-    lineHeight: 42,
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 4,
+  },
+  pageTitle: {
+    fontSize: 24,
+    lineHeight: 30,
     fontWeight: '800',
-    color: '#191b1f',
+    color: '#111827',
   },
   subtitle: {
-    color: '#666d75',
-    fontSize: 16,
-    lineHeight: 24,
-    width: '100%',
-    flexShrink: 1,
-    textAlign: 'left',
-  },
-  profileCard: {
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: '#d8ddd6',
-    backgroundColor: '#ffffff',
-    alignItems: 'center',
-    padding: Spacing.four,
-    gap: Spacing.two,
-  },
-  avatar: {
-    width: 84,
-    height: 84,
-    borderRadius: 42,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#1199af',
-    borderWidth: 3,
-    borderColor: '#ffffff',
-  },
-  avatarImage: {
-    width: 84,
-    height: 84,
-    borderRadius: 42,
-    borderWidth: 3,
-    borderColor: '#ffffff',
-  },
-  avatarText: {
-    color: '#ffffff',
-    fontSize: 26,
-    fontWeight: '800',
-  },
-  name: {
-    fontSize: 28,
-    lineHeight: 34,
-    fontWeight: '800',
-    color: '#171a1f',
-    textAlign: 'center',
-    width: '100%',
-    flexShrink: 1,
-  },
-  email: {
-    fontSize: 14,
+    color: '#6b7280',
+    fontSize: 15,
     lineHeight: 20,
-    color: '#5f6871',
     textAlign: 'center',
-    width: '100%',
-    flexShrink: 1,
-  },
-  school: {
-    fontSize: 14,
-    lineHeight: 20,
-    color: '#5f6871',
-    textAlign: 'center',
-    width: '100%',
-    flexShrink: 1,
-  },
-  secondaryButton: {
-    marginTop: Spacing.one,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: '#c8cec7',
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-  },
-  secondaryButtonText: {
-    color: '#1c2329',
-    fontWeight: '700',
-    fontSize: 14,
-  },
-  logoutButton: {
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: '#c8cec7',
-    backgroundColor: '#ffffff',
-    paddingVertical: 14,
-    alignItems: 'center',
-  },
-  logoutText: {
-    color: '#171a1f',
-    fontWeight: '700',
-    fontSize: 16,
   },
   primaryButton: {
-    borderRadius: 999,
-    backgroundColor: '#1f6a42',
+    borderRadius: 16,
+    backgroundColor: '#4f46e5',
     paddingHorizontal: 18,
     paddingVertical: 12,
   },
   primaryButtonText: {
     color: '#ffffff',
+    fontSize: 15,
     fontWeight: '700',
-    fontSize: 14,
   },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.28)',
-    justifyContent: 'flex-end',
-  },
-  modalBackdropTouch: {
-    flex: 1,
-  },
-  modalWrap: {
-    width: '100%',
-    justifyContent: 'flex-end',
-  },
-  modalCard: {
+  profileCard: {
+    borderRadius: 20,
     backgroundColor: '#ffffff',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    minHeight: 420,
-    maxHeight: '88%',
-    paddingHorizontal: Spacing.three,
-    paddingTop: Spacing.three,
-    paddingBottom: Spacing.three,
-  },
-  modalHeader: {
-    flexDirection: 'row',
+    borderWidth: 1,
+    borderColor: '#e6e8ee',
+    paddingHorizontal: 16,
+    paddingTop: 18,
+    paddingBottom: 18,
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: Spacing.two,
+    gap: 4,
+    shadowColor: '#111827',
+    shadowOpacity: 0.06,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 3,
   },
-  modalTitle: {
-    fontSize: 26,
-    lineHeight: 32,
-    fontWeight: '800',
-    color: '#171a1f',
-  },
-  closeText: {
-    fontSize: 14,
-    lineHeight: 20,
-    color: '#5f6871',
-    textDecorationLine: 'underline',
-  },
-  modalContent: {
-    gap: Spacing.two,
-    paddingBottom: Spacing.three,
-  },
-  photoPicker: {
+  avatarWrap: {
+    width: 104,
+    height: 104,
     alignItems: 'center',
     justifyContent: 'center',
+    marginBottom: 4,
+  },
+  avatarFallback: {
+    width: 96,
+    height: 96,
+    borderRadius: 48,
+    backgroundColor: '#7c5cff',
+    borderWidth: 4,
+    borderColor: '#ffffff',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarImage: {
+    width: 96,
+    height: 96,
+    borderRadius: 48,
+    borderWidth: 4,
+    borderColor: '#ffffff',
+  },
+  avatarText: {
+    color: '#ffffff',
+    fontSize: 36,
+    lineHeight: 40,
+    fontWeight: '800',
+  },
+  avatarCameraButton: {
+    position: 'absolute',
+    right: 4,
+    bottom: 6,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#4f46e5',
+    borderWidth: 2,
+    borderColor: '#ffffff',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  profileName: {
+    color: '#111827',
+    fontSize: 22,
+    lineHeight: 28,
+    fontWeight: '800',
+    textAlign: 'center',
+    marginTop: 2,
+  },
+  profileMeta: {
+    color: '#5f6871',
+    fontSize: 14,
+    lineHeight: 16,
+    textAlign: 'center',
+  },
+  editProfileButton: {
+    marginTop: 6,
+    borderRadius: 14,
+    backgroundColor: '#4f46e5',
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+  },
+  editProfileButtonText: {
+    color: '#ffffff',
+    fontSize: 16,
+    lineHeight: 20,
+    fontWeight: '700',
+  },
+  inlineEditSection: {
+    marginTop: 10,
+    width: '100%',
+    gap: 8,
+  },
+  inlineFieldLabel: {
+    color: '#374151',
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: '700',
+  },
+  inlineFieldLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  inlineInput: {
     borderWidth: 1,
-    borderColor: '#c8cec7',
-    borderStyle: 'dashed',
-    borderRadius: 16,
-    height: 120,
-    backgroundColor: '#f8faf7',
-  },
-  photoPickerImage: {
-    width: 118,
-    height: 118,
-    borderRadius: 59,
-  },
-  photoPickerText: {
+    borderColor: '#d1d5db',
+    borderRadius: 12,
+    backgroundColor: '#ffffff',
+    color: '#111827',
+    paddingHorizontal: 12,
+    paddingVertical: 11,
     fontSize: 16,
     lineHeight: 22,
-    color: '#1c2329',
-    fontWeight: '600',
   },
-  input: {
-    borderWidth: 1,
-    borderColor: '#d8ddd6',
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 16,
-    backgroundColor: '#ffffff',
+  inlineInputDisabled: {
+    color: '#6b7280',
+    backgroundColor: '#f8fafc',
   },
-  modalActions: {
+  inlineActionsRow: {
+    marginTop: 6,
     flexDirection: 'row',
-    gap: Spacing.two,
+    gap: 10,
   },
-  cancelButton: {
+  inlineCancelButton: {
     flex: 1,
-    borderRadius: 999,
     borderWidth: 1,
-    borderColor: '#c8cec7',
-    alignItems: 'center',
-    paddingVertical: 12,
+    borderColor: '#cfd5df',
+    borderRadius: 12,
     backgroundColor: '#ffffff',
-  },
-  cancelButtonText: {
-    color: '#1c2329',
-    fontSize: 15,
-    lineHeight: 20,
-    fontWeight: '700',
-  },
-  saveButton: {
-    flex: 1.2,
-    borderRadius: 999,
-    backgroundColor: '#1f6a42',
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 12,
   },
-  saveButtonText: {
+  inlineCancelButtonText: {
+    color: '#374151',
+    fontSize: 18,
+    lineHeight: 22,
+    fontWeight: '700',
+  },
+  inlineSaveButton: {
+    flex: 1,
+    borderRadius: 12,
+    backgroundColor: '#09a545',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+  },
+  inlineSaveButtonText: {
     color: '#ffffff',
-    fontSize: 15,
+    fontSize: 18,
+    lineHeight: 22,
+    fontWeight: '700',
+  },
+  securityCard: {
+    borderRadius: 20,
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#e6e8ee',
+    paddingHorizontal: 16,
+    paddingVertical: 16,
+    gap: 10,
+    shadowColor: '#111827',
+    shadowOpacity: 0.06,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 3,
+  },
+  securityTitle: {
+    color: '#111827',
+    fontSize: 18,
+    lineHeight: 24,
+    fontWeight: '800',
+  },
+  securityTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    alignSelf: 'flex-start',
+  },
+  securityPrimaryButton: {
+    borderWidth: 1,
+    borderColor: '#cfd5df',
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+    backgroundColor: '#ffffff',
+  },
+  securityPrimaryButtonText: {
+    color: '#374151',
+    fontSize: 16,
     lineHeight: 20,
     fontWeight: '700',
+  },
+  passwordSection: {
+    gap: 8,
+  },
+  securityUpdateButton: {
+    flex: 1,
+    borderRadius: 12,
+    backgroundColor: '#4f46e5',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+  },
+  securityUpdateButtonText: {
+    color: '#ffffff',
+    fontSize: 18,
+    lineHeight: 22,
+    fontWeight: '700',
+  },
+  signOutButton: {
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#f2b1b1',
+    backgroundColor: '#ffffff',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 14,
+    marginBottom: 8,
+  },
+  signOutButtonText: {
+    color: '#e11d48',
+    fontSize: 16,
+    lineHeight: 22,
+    fontWeight: '700',
+  },
+  signOutLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
 });
