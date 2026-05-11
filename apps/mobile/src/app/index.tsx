@@ -258,6 +258,7 @@ export default function HomeScreen() {
   const campaignMessageCount = campaignCard?.messageShareCount ?? 0;
   const campaignEmailCount = campaignCard?.emailShareCount ?? 0;
   const onboardingMessageCount = onboardingCard?.messageShareCount ?? 0;
+  const onboardingEmailCount = onboardingCard?.emailShareCount ?? 0;
   const normalizedCampaignEmailInput = campaignEmailInput.trim().toLowerCase();
   const isCampaignEmailValid = /^[^\s@]+@[^\s@]+$/.test(normalizedCampaignEmailInput);
   const canAddCampaignRecipient =
@@ -890,10 +891,10 @@ export default function HomeScreen() {
     setCampaignEmailRecipients((prev) => prev.filter((item) => item !== email));
   };
 
-  const onSendOnboardingEmails = async (recipients: string[]) => {
+  const onSendOnboardingEmails = async (recipients: string[]): Promise<boolean> => {
     if (!user || !onboardingCard?.id || !onboardingCard.shareSlug || recipients.length === 0) {
       setErrorMessage('Unable to send. Please complete your card first.');
-      return;
+      return false;
     }
 
     try {
@@ -909,7 +910,7 @@ export default function HomeScreen() {
 
       if (!res.ok) {
         setErrorMessage(res.error || 'Failed to send emails.');
-        return;
+        return false;
       }
 
       // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -919,8 +920,10 @@ export default function HomeScreen() {
       const updatedCard = await getCardById(onboardingCard.id);
       setOnboardingCard(updatedCard);
       await refreshCards();
+      return true;
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'Failed to send emails.');
+      return false;
     } finally {
       setBusy(false);
     }
@@ -1033,7 +1036,7 @@ export default function HomeScreen() {
             onShareOnboardingCard={() => void onShareOnboardingCard()}
             onCompleteContactsStep={() => void onCompleteContactsStep()}
             onCompleteEmailsStep={() => void onCompleteEmailsStep()}
-            onSendOnboardingEmails={(recipients) => void onSendOnboardingEmails(recipients)}
+            onSendOnboardingEmails={onSendOnboardingEmails}
             onBackToProfile={() => setAuthStage('profile')}
             onBackToCard={() => void onBackToOnboardingCard()}
             setLoginEmail={setLoginEmail}
@@ -1044,6 +1047,7 @@ export default function HomeScreen() {
             setProfileSchool={setOnboardingSchool}
             setOnboardingPlans={setOnboardingPlans}
             campaignMessagesSent={onboardingMessageCount}
+            onboardingEmailsSent={onboardingEmailCount}
           />
         )}
 
