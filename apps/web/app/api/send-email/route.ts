@@ -34,14 +34,15 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'recipients required.' }, { status: 400 });
   }
 
-  const from = process.env.FROM_EMAIL || process.env.ADMIN_EMAIL_ALLOWLIST?.split(',')?.[0];
+  // Use ADMIN_EMAIL_ALLOWLIST as the sender email, with FROM_EMAIL as fallback
+  const from = process.env.ADMIN_EMAIL_ALLOWLIST?.split(',')?.[0] || process.env.FROM_EMAIL;
   const smtpHost = process.env.SMTP_HOST;
   const smtpUser = process.env.SMTP_USER;
   const smtpPass = process.env.SMTP_PASS;
   const smtpPort = process.env.SMTP_PORT ? Number(process.env.SMTP_PORT) : undefined;
 
   if (!from || !smtpHost || !smtpUser || !smtpPass) {
-    return NextResponse.json({ error: 'SMTP not configured. Set FROM_EMAIL, SMTP_HOST, SMTP_USER, SMTP_PASS.' }, { status: 500 });
+    return NextResponse.json({ error: 'SMTP not configured. Set ADMIN_EMAIL_ALLOWLIST (or FROM_EMAIL), SMTP_HOST, SMTP_USER, SMTP_PASS.' }, { status: 500 });
   }
 
   const transporter = nodemailer.createTransport({
