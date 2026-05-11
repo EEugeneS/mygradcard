@@ -890,6 +890,43 @@ export default function HomeScreen() {
     setCampaignEmailRecipients((prev) => prev.filter((item) => item !== email));
   };
 
+  const onSendCampaignEmails = async () => {
+    if (!user || !campaignCard?.id || !campaignLink || campaignEmailRecipients.length === 0) {
+      Alert.alert('Unable to send', 'Make sure your card is ready and at least one recipient is added.');
+      return;
+    }
+
+    try {
+      setShareBusy(true);
+
+      const message = buildShareMessage(campaignLink);
+      const subject = `${firstName} shared a card with you`;
+
+      // call backend to send email
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const { sendCampaignEmails } = await import('@/services/email');
+      const res = await sendCampaignEmails({ recipients: campaignEmailRecipients, subject, text: message });
+
+      if (!res.ok) {
+        Alert.alert('Send failed', res.error || 'Failed to send emails.');
+        return;
+      }
+
+      // record email shares
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const { recordCardEmailShare } = await import('@/services/card');
+      await recordCardEmailShare(campaignCard.id, campaignEmailRecipients.length);
+
+      await refreshCards();
+      onCloseCampaignEmailModal();
+      Alert.alert('Sent', `Sent to ${campaignEmailRecipients.length} people.`);
+    } catch (error) {
+      Alert.alert('Send failed', error instanceof Error ? error.message : 'Failed to send emails.');
+    } finally {
+      setShareBusy(false);
+    }
+  };
+
   const onBackToOnboardingCard = async () => {
     if (!user) {
       return;
@@ -1151,7 +1188,13 @@ export default function HomeScreen() {
                 </ThemedText>
               </View>
 
-              <Pressable style={[styles.campaignEmailsSendButton, styles.primaryButtonDisabled]} disabled>
+              <Pressable
+                style={[
+                  styles.campaignEmailsSendButton,
+                  (campaignEmailRecipients.length === 0 || shareBusy) && styles.primaryButtonDisabled,
+                ]}
+                disabled={campaignEmailRecipients.length === 0 || shareBusy}
+                onPress={() => void onSendCampaignEmails()}>
                 <View style={styles.actionButtonRow}>
                   <MaterialCommunityIcons name="email-outline" size={18} color="#ffffff" />
                   <ThemedText style={styles.campaignEmailsSendButtonText}>{`Send to ${campaignEmailRecipients.length} People`}</ThemedText>

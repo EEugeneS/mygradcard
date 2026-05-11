@@ -462,3 +462,23 @@ export async function recordCardShare(cardId: string): Promise<void> {
 		console.warn("Failed to record share:", fbError?.message);
 	}
 }
+
+/**
+ * Record email share events for a card by incrementing emailShareCount and shareCount.
+ */
+export async function recordCardEmailShare(cardId: string, count = 1): Promise<void> {
+	assertNonEmpty(cardId, "cardId");
+
+	const cardRef = doc(db, CARDS_COLLECTION, cardId);
+
+	try {
+		await updateDoc(cardRef, {
+			emailShareCount: increment(count),
+			shareCount: increment(count),
+			updatedAt: serverTimestamp(),
+		});
+	} catch (error) {
+		const fbError = error as any;
+		console.warn('Failed to record email share:', fbError?.message);
+	}
+}
