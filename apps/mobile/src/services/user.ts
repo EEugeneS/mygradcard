@@ -45,6 +45,8 @@ export async function createUserProfile(params: {
       onboardingCardId: "",
       campaignMessagesSent: 0,
       campaignEmailsSent: 0,
+      payoutMethod: "",
+      payoutAccount: "",
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
@@ -97,6 +99,8 @@ export async function updateUserProfile(params: {
   onboardingCardId?: string;
   campaignMessagesSent?: number;
   campaignEmailsSent?: number;
+  payoutMethod?: string;
+  payoutAccount?: string;
 }): Promise<UserProfile> {
   try {
     const userRef = doc(db, "users", params.uid);
@@ -118,6 +122,8 @@ export async function updateUserProfile(params: {
         ? { campaignMessagesSent: params.campaignMessagesSent }
         : {}),
       ...(params.campaignEmailsSent !== undefined ? { campaignEmailsSent: params.campaignEmailsSent } : {}),
+      ...(params.payoutMethod !== undefined ? { payoutMethod: params.payoutMethod } : {}),
+      ...(params.payoutAccount !== undefined ? { payoutAccount: params.payoutAccount } : {}),
       updatedAt: serverTimestamp(),
     });
 

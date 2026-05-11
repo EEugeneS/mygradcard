@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 
@@ -9,9 +9,17 @@ import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
 import { useAuth } from '@/hooks/use-auth';
 import { getPaymentsByOwnerId } from '@/services/payment';
+import { createUserProfile, getUserProfile, updateUserProfile } from '@/services/user';
 import type { PaymentRecord } from '@/types/payment';
+import type { UserProfile } from '@/types/user';
 
 const DONATIONS_PAGE_SIZE = 12;
+const PAYOUT_METHOD_OPTIONS = [
+  { label: 'PayPal', value: 'paypal' },
+  { label: 'Bank', value: 'bank' },
+  { label: 'Venmo', value: 'venmo' },
+  { label: 'Cash App', value: 'cashapp' },
+];
 
 function formatUsd(amount: number): string {
   return new Intl.NumberFormat('en-US', {
@@ -55,20 +63,44 @@ export default function ActivityScreen() {
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
+  const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
+  const [payoutMethod, setPayoutMethod] = useState('bank');
+  const [payoutAccount, setPayoutAccount] = useState('');
+  const [savingPayoutDetails, setSavingPayoutDetails] = useState(false);
+  const [payoutMessage, setPayoutMessage] = useState<string | null>(null);
   const [visibleDonationsCount, setVisibleDonationsCount] = useState(DONATIONS_PAGE_SIZE);
 
   const loadActivityData = async () => {
     if (!user) {
       setPayments([]);
+      setUserProfile(null);
       return;
     }
 
     try {
       setLoading(true);
       setErrorMessage(null);
+      setPayoutMessage(null);
 
-      const paymentRecords = await getPaymentsByOwnerId(user.uid);
+      const [paymentRecords, profile] = await Promise.all([
+        getPaymentsByOwnerId(user.uid),
+        getUserProfile(user.uid),
+      ]);
+
+      let resolvedProfile = profile;
+
+      if (!resolvedProfile && user.email) {
+        resolvedProfile = await createUserProfile({
+          uid: user.uid,
+          email: user.email,
+          acceptedTerms: false,
+        });
+      }
+
       setPayments(paymentRecords);
+      setUserProfile(resolvedProfile);
+      setPayoutMethod(resolvedProfile?.payoutMethod || 'bank');
+      setPayoutAccount(resolvedProfile?.payoutAccount || '');
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'Failed to load activity metrics.');
     } finally {
@@ -102,6 +134,42 @@ export default function ActivityScreen() {
   );
 
   const hasMoreDonations = recentDonations.length < successfulPayments.length;
+
+  const currentPayoutAccount = payoutAccount.trim();
+
+  const onSavePayoutDetails = async () => {
+    if (!user || !userProfile) {
+      return;
+    }
+
+    if (!currentPayoutAccount) {
+      setPayoutMessage(null);
+      setErrorMessage('Please enter a payout account or email.');
+      return;
+    }
+
+    try {
+      setSavingPayoutDetails(true);
+      setErrorMessage(null);
+      setPayoutMessage(null);
+
+      const updated = await updateUserProfile({
+        uid: user.uid,
+        name: userProfile.name || user.email?.split('@')[0] || 'User',
+        school: userProfile.school || '',
+        payoutMethod,
+        payoutAccount: currentPayoutAccount,
+      });
+
+      setUserProfile(updated);
+      setPayoutMessage('Payout details saved.');
+    } catch (error) {
+      setPayoutMessage(null);
+      setErrorMessage(error instanceof Error ? error.message : 'Failed to save payout details.');
+    } finally {
+      setSavingPayoutDetails(false);
+    }
+  };
 
   const onLoadMoreDonations = () => {
     setVisibleDonationsCount((prev) => Math.min(prev + DONATIONS_PAGE_SIZE, successfulPayments.length));
@@ -156,13 +224,55 @@ export default function ActivityScreen() {
                 <MaterialCommunityIcons name="credit-card-outline" size={17} color="#5a4fff" />
                 <ThemedText style={styles.sectionTitle}>Payout Details</ThemedText>
               </View>
-              <Pressable disabled>
-                <ThemedText style={styles.editLink}>Edit</ThemedText>
-              </Pressable>
             </View>
-            <View style={styles.payoutInfoBox}>
-              <ThemedText style={styles.payoutInfoText}>No payout method configured yet</ThemedText>
+
+            <ThemedText style={styles.payoutHelpText}>
+              Add the account where you want to receive payouts later.
+            </ThemedText>
+
+            <View style={styles.payoutMethodWrap}>
+              {PAYOUT_METHOD_OPTIONS.map((option) => {
+                const active = payoutMethod === option.value;
+                return (
+                  <Pressable
+                    key={option.value}
+                    style={[styles.payoutMethodChip, active && styles.payoutMethodChipActive]}
+                    onPress={() => setPayoutMethod(option.value)}>
+                    <ThemedText style={[styles.payoutMethodChipText, active && styles.payoutMethodChipTextActive]}>
+                      {option.label}
+                    </ThemedText>
+                  </Pressable>
+                );
+              })}
             </View>
+
+            <View style={styles.payoutFieldGroup}>
+              <ThemedText style={styles.payoutFieldLabel}>Account / Email</ThemedText>
+              <TextInput
+                value={payoutAccount}
+                onChangeText={setPayoutAccount}
+                placeholder="name@example.com or bank account"
+                placeholderTextColor="#9ca3af"
+                autoCapitalize="none"
+                style={styles.payoutInput}
+              />
+            </View>
+
+            {payoutMessage ? <ThemedText style={styles.payoutSuccessText}>{payoutMessage}</ThemedText> : null}
+
+            <Pressable
+              style={[
+                styles.savePayoutButton,
+                (savingPayoutDetails || !currentPayoutAccount) && styles.buttonDisabled,
+              ]}
+              onPress={() => void onSavePayoutDetails()}
+              disabled={savingPayoutDetails || !currentPayoutAccount}>
+              {savingPayoutDetails ? (
+                <ActivityIndicator color="#ffffff" />
+              ) : (
+                <ThemedText style={styles.savePayoutButtonText}>Save Payout Details</ThemedText>
+              )}
+            </Pressable>
           </ThemedView>
 
           <ThemedView style={styles.sectionCard}>
@@ -306,6 +416,74 @@ const styles = StyleSheet.create({
     lineHeight: 26,
     fontWeight: '800',
   },
+  payoutHelpText: {
+    color: '#4b5563',
+    fontSize: 14,
+    lineHeight: 19,
+  },
+  payoutMethodWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  payoutMethodChip: {
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#d1d5db',
+    backgroundColor: '#f9fafb',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  payoutMethodChipActive: {
+    borderColor: '#4f46e5',
+    backgroundColor: '#eef2ff',
+  },
+  payoutMethodChipText: {
+    color: '#374151',
+    fontSize: 13,
+    lineHeight: 16,
+    fontWeight: '700',
+  },
+  payoutMethodChipTextActive: {
+    color: '#4338ca',
+  },
+  payoutFieldGroup: {
+    gap: 6,
+  },
+  payoutFieldLabel: {
+    color: '#374151',
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: '600',
+  },
+  payoutInput: {
+    minHeight: 48,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#d1d5db',
+    backgroundColor: '#ffffff',
+    paddingHorizontal: 12,
+    color: '#111827',
+    fontSize: 15,
+  },
+  payoutSuccessText: {
+    color: '#047857',
+    fontSize: 14,
+    lineHeight: 18,
+    fontWeight: '600',
+  },
+  savePayoutButton: {
+    borderRadius: 999,
+    backgroundColor: '#1f6a42',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  savePayoutButtonText: {
+    color: '#ffffff',
+    fontWeight: '700',
+    fontSize: 14,
+  },
   editLink: {
     color: '#5a4fff',
     fontSize: 16,
@@ -392,5 +570,8 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontWeight: '700',
     fontSize: 13,
+  },
+  buttonDisabled: {
+    opacity: 0.6,
   },
 });
