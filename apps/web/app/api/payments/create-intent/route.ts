@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import Stripe from "stripe";
 
-import { createPendingPaymentRecord } from "@/lib/payment";
+import { getAdminDb } from "@/lib/firebase-admin";
 
 const stripeSecretKey = process.env.STRIPE_SECRET_KEY;
+const cardsCollection = "cards";
 
 function getStripeClient() {
   if (!stripeSecretKey) {
@@ -18,11 +19,14 @@ export async function POST(request: NextRequest) {
     const body = (await request.json()) as {
       cardId?: string;
       donorName?: string;
+      affiliateCode?: string;
       amount?: number | string;
     };
 
     const cardId = typeof body.cardId === "string" ? body.cardId.trim() : "";
     const donorName = typeof body.donorName === "string" ? body.donorName.trim() : "";
+    const affiliateCodeRaw = typeof body.affiliateCode === "string" ? body.affiliateCode.trim() : "";
+    const affiliateCode = affiliateCodeRaw.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40);
     const amount = Number(body.amount);
 
     if (!cardId) {
@@ -37,20 +41,32 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "amount must be greater than 0." }, { status: 400 });
     }
 
+    const db = getAdminDb();
+    const cardSnapshot = await db.collection(cardsCollection).doc(cardId).get();
+    if (!cardSnapshot.exists) {
+      return NextResponse.json({ error: "Card not found." }, { status: 404 });
+    }
+
+    const cardData = cardSnapshot.data() as Record<string, unknown>;
+    const ownerId = typeof cardData.ownerUid === "string" ? cardData.ownerUid.trim() : "";
+    if (!ownerId) {
+      return NextResponse.json({ error: "Card owner is missing." }, { status: 400 });
+    }
+
     const stripe = getStripeClient();
     const paymentIntent = await stripe.paymentIntents.create({
       amount: Math.round(amount * 100),
       currency: "usd",
-      automatic_payment_methods: { enabled: true },
+      payment_method_types: ["card"],
       description: `Donation for card ${cardId}`,
       metadata: {
         cardId,
+        ownerId,
         donorName,
+        affiliateCode,
         amount: amount.toFixed(2),
       },
     });
-
-    await createPendingPaymentRecord(paymentIntent);
 
     if (!paymentIntent.client_secret) {
       return NextResponse.json({ error: "Unable to create payment intent." }, { status: 500 });

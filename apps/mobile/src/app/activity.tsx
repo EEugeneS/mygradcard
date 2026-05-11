@@ -1,3 +1,4 @@
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -7,37 +8,17 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
 import { useAuth } from '@/hooks/use-auth';
-import { getMyCards } from '@/services/card';
-import { getPaymentsByCardIds } from '@/services/payment';
-import type { Card, CardStatus } from '@/types/card';
+import { getPaymentsByOwnerId } from '@/services/payment';
 import type { PaymentRecord } from '@/types/payment';
 
-type ActivityStatusFilter = 'all' | 'active' | 'paused' | 'archived';
-
-type CardMetrics = {
-  successfulPaymentCount: number;
-  gross: number;
-  fees: number;
-  net: number;
-};
-
-const VARIABLE_FEE_RATE = 0.029;
-const FIXED_FEE = 0.3;
+const DONATIONS_PAGE_SIZE = 12;
 
 function formatUsd(amount: number): string {
   return new Intl.NumberFormat('en-US', {
     style: 'currency',
     currency: 'USD',
+    maximumFractionDigits: amount % 1 === 0 ? 0 : 2,
   }).format(amount);
-}
-
-function estimatePaymentFee(amount: number): number {
-  return Math.max(0, amount * VARIABLE_FEE_RATE + FIXED_FEE);
-}
-
-function getCardTitle(card: Card): string {
-  const title = card.title.trim();
-  return title || 'Untitled campaign';
 }
 
 function parseDate(value: string | undefined): number {
@@ -49,20 +30,23 @@ function parseDate(value: string | undefined): number {
   return Number.isFinite(ms) ? ms : 0;
 }
 
-function formatDateTime(value: string): string {
+function formatDonationDateTime(value: string): string {
   const ms = parseDate(value);
   if (!ms) {
     return 'Unknown time';
   }
 
-  return new Date(ms).toLocaleString();
-}
+  const date = new Intl.DateTimeFormat('en-CA', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(ms));
+  const time = new Intl.DateTimeFormat('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(new Date(ms));
 
-function getStatusLabel(status: CardStatus): string {
-  if (status === 'active') return 'Active';
-  if (status === 'paused') return 'Paused';
-  if (status === 'archived') return 'Archived';
-  return 'Draft';
+  return `${date} at ${time}`;
 }
 
 export default function ActivityScreen() {
@@ -70,16 +54,12 @@ export default function ActivityScreen() {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [cards, setCards] = useState<Card[]>([]);
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
-  const [statusFilter, setStatusFilter] = useState<ActivityStatusFilter>('all');
-  const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
+  const [visibleDonationsCount, setVisibleDonationsCount] = useState(DONATIONS_PAGE_SIZE);
 
   const loadActivityData = async () => {
     if (!user) {
-      setCards([]);
       setPayments([]);
-      setSelectedCardId(null);
       return;
     }
 
@@ -87,12 +67,7 @@ export default function ActivityScreen() {
       setLoading(true);
       setErrorMessage(null);
 
-      const myCards = await getMyCards(user.uid);
-      const analyzableCards = myCards.filter((card) => card.status !== 'draft');
-      setCards(analyzableCards);
-
-      const cardIds = analyzableCards.map((card) => card.id);
-      const paymentRecords = await getPaymentsByCardIds(cardIds);
+      const paymentRecords = await getPaymentsByOwnerId(user.uid);
       setPayments(paymentRecords);
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'Failed to load activity metrics.');
@@ -105,103 +80,32 @@ export default function ActivityScreen() {
     void loadActivityData();
   }, [user]);
 
-  const cardMetricsById = useMemo(() => {
-    return payments.reduce<Record<string, CardMetrics>>((acc, payment) => {
-      if (payment.status !== 'succeeded') {
-        return acc;
-      }
-
-      const current = acc[payment.cardId] ?? {
-        successfulPaymentCount: 0,
-        gross: 0,
-        fees: 0,
-        net: 0,
-      };
-
-      const fee = estimatePaymentFee(payment.amount);
-      current.successfulPaymentCount += 1;
-      current.gross += payment.amount;
-      current.fees += fee;
-      current.net += payment.amount - fee;
-      acc[payment.cardId] = current;
-
-      return acc;
-    }, {});
-  }, [payments]);
-
-  const filteredCards = useMemo(() => {
-    if (statusFilter === 'all') {
-      return cards;
-    }
-
-    return cards.filter((card) => card.status === statusFilter);
-  }, [cards, statusFilter]);
-
-  useEffect(() => {
-    if (filteredCards.length === 0) {
-      setSelectedCardId(null);
-      return;
-    }
-
-    const found = filteredCards.find((card) => card.id === selectedCardId);
-    if (!found) {
-      setSelectedCardId(filteredCards[0].id);
-    }
-  }, [filteredCards, selectedCardId]);
-
-  const summary = useMemo(() => {
-    return filteredCards.reduce(
-      (acc, card) => {
-        const metrics = cardMetricsById[card.id];
-        if (!metrics) {
-          return acc;
-        }
-
-        acc.successfulPaymentCount += metrics.successfulPaymentCount;
-        acc.gross += metrics.gross;
-        acc.fees += metrics.fees;
-        acc.net += metrics.net;
-        return acc;
-      },
-      {
-        successfulPaymentCount: 0,
-        gross: 0,
-        fees: 0,
-        net: 0,
-      }
-    );
-  }, [cardMetricsById, filteredCards]);
-
-  const selectedCard = useMemo(
-    () => filteredCards.find((card) => card.id === selectedCardId) ?? null,
-    [filteredCards, selectedCardId]
+  const successfulPayments = useMemo(
+    () => payments.filter((payment) => payment.status === 'succeeded').sort((a, b) => parseDate(b.createdAt) - parseDate(a.createdAt)),
+    [payments]
   );
 
-  const selectedCardMetrics = useMemo(() => {
-    if (!selectedCard) {
-      return null;
-    }
+  const totalRaised = useMemo(
+    () => successfulPayments.reduce((sum, payment) => sum + payment.amount, 0),
+    [successfulPayments]
+  );
 
-    return (
-      cardMetricsById[selectedCard.id] ?? {
-        successfulPaymentCount: 0,
-        gross: 0,
-        fees: 0,
-        net: 0,
-      }
-    );
-  }, [cardMetricsById, selectedCard]);
+  const successfulPaymentCount = successfulPayments.length;
 
-  const selectedCardPayments = useMemo(() => {
-    if (!selectedCard) {
-      return [];
-    }
+  useEffect(() => {
+    setVisibleDonationsCount(DONATIONS_PAGE_SIZE);
+  }, [successfulPayments.length]);
 
-    return payments
-      .filter((payment) => payment.cardId === selectedCard.id && payment.status === 'succeeded')
-      .sort((a, b) => parseDate(b.createdAt) - parseDate(a.createdAt))
-      .slice(0, 5);
-  }, [payments, selectedCard]);
+  const recentDonations = useMemo(
+    () => successfulPayments.slice(0, visibleDonationsCount),
+    [successfulPayments, visibleDonationsCount]
+  );
+
+  const hasMoreDonations = recentDonations.length < successfulPayments.length;
+
+  const onLoadMoreDonations = () => {
+    setVisibleDonationsCount((prev) => Math.min(prev + DONATIONS_PAGE_SIZE, successfulPayments.length));
+  };
 
   if (!user) {
     return (
@@ -210,7 +114,7 @@ export default function ActivityScreen() {
           <ThemedView style={styles.centerBox}>
             <ThemedText style={styles.title}>Activity</ThemedText>
             <ThemedText style={styles.subtitle}>
-              Sign in from the Fundraising tab to view earnings and payment activity.
+              Sign in from the Campaign tab to view donations and payouts.
             </ThemedText>
             <Pressable style={styles.primaryButton} onPress={() => router.push('/')}>
               <ThemedText style={styles.primaryButtonText}>Go to Sign in</ThemedText>
@@ -226,133 +130,71 @@ export default function ActivityScreen() {
       <SafeAreaView style={styles.safeArea}>
         <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
           <View style={styles.headerRow}>
-            <View>
-              <ThemedText style={styles.title}>Activity</ThemedText>
-              <ThemedText style={styles.subtitle}>Revenue analytics for your campaigns.</ThemedText>
-            </View>
-            <Pressable style={styles.refreshButton} onPress={() => void loadActivityData()} disabled={loading}>
-              {loading ? (
-                <ActivityIndicator size="small" color="#1f6a42" />
-              ) : (
-                <ThemedText style={styles.refreshButtonText}>Refresh</ThemedText>
-              )}
-            </Pressable>
+            <ThemedText style={styles.title}>Activity</ThemedText>
+            {loading ? <ActivityIndicator size="small" color="#4f46e5" /> : null}
           </View>
+          <ThemedText style={styles.subtitle}>Track your donations and manage payouts</ThemedText>
 
           {errorMessage ? <ThemedText style={styles.errorText}>{errorMessage}</ThemedText> : null}
 
-          <View style={styles.statsGrid}>
-            <ThemedView style={styles.statCard}>
-              <ThemedText style={styles.statLabel}>Successful payments</ThemedText>
-              <ThemedText style={styles.statValue}>{summary.successfulPaymentCount}</ThemedText>
+          <View style={styles.statsRow}>
+            <ThemedView style={[styles.metricCard, styles.metricCardGreen]}>
+              <MaterialCommunityIcons name="currency-usd" size={30} color="#ccffde" />
+              <ThemedText style={styles.metricValue}>{formatUsd(totalRaised)}</ThemedText>
+              <ThemedText style={styles.metricLabel}>Total Raised</ThemedText>
             </ThemedView>
-            <ThemedView style={styles.statCard}>
-              <ThemedText style={styles.statLabel}>Gross</ThemedText>
-              <ThemedText style={styles.statValue}>{formatUsd(summary.gross)}</ThemedText>
-            </ThemedView>
-            <ThemedView style={styles.statCard}>
-              <ThemedText style={styles.statLabel}>Fees (estimated)</ThemedText>
-              <ThemedText style={styles.statValue}>{formatUsd(summary.fees)}</ThemedText>
-            </ThemedView>
-            <ThemedView style={styles.statCard}>
-              <ThemedText style={styles.statLabel}>Net</ThemedText>
-              <ThemedText style={styles.statValue}>{formatUsd(summary.net)}</ThemedText>
+            <ThemedView style={[styles.metricCard, styles.metricCardPurple]}>
+              <MaterialCommunityIcons name="trending-up" size={24} color="#dcd9ff" />
+              <ThemedText style={styles.metricValue}>{successfulPaymentCount}</ThemedText>
+              <ThemedText style={styles.metricLabel}>Donors</ThemedText>
             </ThemedView>
           </View>
 
-          <ThemedText style={styles.sectionLabel}>Status filter</ThemedText>
-          <View style={styles.filterRow}>
-            {(['all', 'active', 'paused', 'archived'] as ActivityStatusFilter[]).map((status) => {
-              const selected = statusFilter === status;
-              return (
-                <Pressable
-                  key={status}
-                  style={[styles.filterChip, selected ? styles.filterChipSelected : null]}
-                  onPress={() => setStatusFilter(status)}>
-                  <ThemedText style={[styles.filterChipText, selected ? styles.filterChipTextSelected : null]}>
-                    {status === 'all' ? 'All' : status[0].toUpperCase() + status.slice(1)}
-                  </ThemedText>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          <ThemedText style={styles.sectionLabel}>Campaign cards</ThemedText>
-          {filteredCards.length === 0 ? (
-            <ThemedView style={styles.emptyStateCard}>
-              <ThemedText style={styles.emptyStateText}>
-                No cards found for this filter. Publish or restore a card from Fundraising first.
-              </ThemedText>
-            </ThemedView>
-          ) : (
-            <View style={styles.cardList}>
-              {filteredCards.map((card) => {
-                const metrics =
-                  cardMetricsById[card.id] ??
-                  ({
-                    successfulPaymentCount: 0,
-                    gross: 0,
-                    fees: 0,
-                    net: 0,
-                  } as CardMetrics);
-                const selected = selectedCardId === card.id;
-
-                return (
-                  <Pressable
-                    key={card.id}
-                    style={[styles.campaignCard, selected ? styles.campaignCardSelected : null]}
-                    onPress={() => setSelectedCardId(card.id)}>
-                    <View style={styles.campaignHeaderRow}>
-                      <ThemedText style={styles.campaignTitle} numberOfLines={2}>
-                        {getCardTitle(card)}
-                      </ThemedText>
-                      <ThemedText style={styles.statusPill}>{getStatusLabel(card.status)}</ThemedText>
-                    </View>
-                    <ThemedText style={styles.campaignMeta}>
-                      Payments: {metrics.successfulPaymentCount} | Net: {formatUsd(metrics.net)}
-                    </ThemedText>
-                  </Pressable>
-                );
-              })}
-            </View>
-          )}
-
-          <ThemedText style={styles.sectionLabel}>Card details</ThemedText>
-          {selectedCard && selectedCardMetrics ? (
-            <ThemedView style={styles.detailCard}>
-              <ThemedText style={styles.detailTitle}>{getCardTitle(selectedCard)}</ThemedText>
-              <ThemedText style={styles.detailSubTitle}>Successful payments: {selectedCardMetrics.successfulPaymentCount}</ThemedText>
-              <ThemedText style={styles.detailSubTitle}>Gross: {formatUsd(selectedCardMetrics.gross)}</ThemedText>
-              <ThemedText style={styles.detailSubTitle}>Fees (estimated): {formatUsd(selectedCardMetrics.fees)}</ThemedText>
-              <ThemedText style={styles.detailSubTitle}>Net: {formatUsd(selectedCardMetrics.net)}</ThemedText>
-              <ThemedText style={styles.detailSubTitle}>Shares tracked: {selectedCard.shareCount}</ThemedText>
-
-              <ThemedText style={styles.recentHeader}>Recent successful payments</ThemedText>
-              {selectedCardPayments.length === 0 ? (
-                <ThemedText style={styles.hint}>No successful payments yet.</ThemedText>
-              ) : (
-                selectedCardPayments.map((payment) => (
-                  <View key={payment.id} style={styles.transactionRow}>
-                    <View style={styles.transactionLeft}>
-                      <ThemedText style={styles.transactionDonor} numberOfLines={1}>
-                        {payment.donorName || 'Anonymous donor'}
-                      </ThemedText>
-                      <ThemedText style={styles.transactionTime}>{formatDateTime(payment.createdAt)}</ThemedText>
-                    </View>
-                    <ThemedText style={styles.transactionAmount}>{formatUsd(payment.amount)}</ThemedText>
-                  </View>
-                ))
-              )}
-
-              <Pressable style={styles.primaryButton} onPress={() => router.push('/')}>
-                <ThemedText style={styles.primaryButtonText}>Share more links from Fundraising</ThemedText>
+          <ThemedView style={styles.sectionCard}>
+            <View style={styles.sectionHeaderRow}>
+              <View style={styles.sectionTitleRow}>
+                <MaterialCommunityIcons name="credit-card-outline" size={17} color="#5a4fff" />
+                <ThemedText style={styles.sectionTitle}>Payout Details</ThemedText>
+              </View>
+              <Pressable disabled>
+                <ThemedText style={styles.editLink}>Edit</ThemedText>
               </Pressable>
-            </ThemedView>
-          ) : (
-            <ThemedView style={styles.emptyStateCard}>
-              <ThemedText style={styles.emptyStateText}>Select a campaign card to view detailed metrics.</ThemedText>
-            </ThemedView>
-          )}
+            </View>
+            <View style={styles.payoutInfoBox}>
+              <ThemedText style={styles.payoutInfoText}>No payout method configured yet</ThemedText>
+            </View>
+          </ThemedView>
+
+          <ThemedView style={styles.sectionCard}>
+            <View style={styles.sectionTitleRow}>
+              <MaterialCommunityIcons name="calendar-month-outline" size={17} color="#5a4fff" />
+              <ThemedText style={styles.sectionTitle}>Recent Donations</ThemedText>
+            </View>
+
+            {recentDonations.length === 0 ? (
+              <ThemedText style={styles.emptyStateText}>No successful donations yet.</ThemedText>
+            ) : (
+              <View style={styles.donationsList}>
+                {recentDonations.map((payment) => (
+                  <View key={payment.id} style={styles.donationRow}>
+                    <View style={styles.donationLeft}>
+                      <ThemedText style={styles.donationName} numberOfLines={1}>
+                        {payment.donorName?.trim() || 'Anonymous'}
+                      </ThemedText>
+                      <ThemedText style={styles.donationTime}>{formatDonationDateTime(payment.createdAt)}</ThemedText>
+                    </View>
+                    <ThemedText style={styles.donationAmount}>{formatUsd(payment.amount)}</ThemedText>
+                  </View>
+                ))}
+
+                {hasMoreDonations ? (
+                  <Pressable style={styles.loadMoreButton} onPress={onLoadMoreDonations}>
+                    <ThemedText style={styles.loadMoreButtonText}>Load more</ThemedText>
+                  </Pressable>
+                ) : null}
+              </View>
+            )}
+          </ThemedView>
         </ScrollView>
       </SafeAreaView>
     </ThemedView>
@@ -362,7 +204,7 @@ export default function ActivityScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f3f2ef',
+    backgroundColor: '#efedf7',
   },
   safeArea: {
     flex: 1,
@@ -371,7 +213,7 @@ const styles = StyleSheet.create({
   },
   content: {
     gap: Spacing.three,
-    paddingBottom: 40,
+    paddingBottom: 120,
   },
   centerBox: {
     flex: 1,
@@ -380,15 +222,15 @@ const styles = StyleSheet.create({
     gap: Spacing.three,
   },
   title: {
-    fontSize: 34,
-    lineHeight: 42,
+    fontSize: 24,
+    lineHeight: 30,
     fontWeight: '800',
-    color: '#191b1f',
+    color: '#111827',
   },
   subtitle: {
-    color: '#666d75',
-    fontSize: 16,
-    lineHeight: 24,
+    color: '#4b5563',
+    fontSize: 15,
+    lineHeight: 20,
     width: '100%',
     flexShrink: 1,
     textAlign: 'left',
@@ -397,201 +239,146 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    gap: Spacing.two,
-  },
-  refreshButton: {
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: '#c4ccc5',
-    backgroundColor: '#ffffff',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    minWidth: 84,
-    alignItems: 'center',
-  },
-  refreshButtonText: {
-    color: '#1f6a42',
-    fontWeight: '700',
-    fontSize: 13,
+    marginTop: Spacing.one,
   },
   errorText: {
-    color: '#b3261e',
-    fontSize: 13,
+    color: '#ba1a1a',
+    fontSize: 14,
     lineHeight: 18,
   },
-  statsGrid: {
+  statsRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Spacing.two,
+    gap: 12,
   },
-  statCard: {
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: '#d8ddd6',
-    backgroundColor: '#ffffff',
-    padding: Spacing.three,
-    gap: 6,
-    width: '48%',
-  },
-  statLabel: {
-    fontSize: 12,
-    lineHeight: 16,
-    textTransform: 'uppercase',
-    color: '#667069',
-    fontWeight: '700',
-  },
-  statValue: {
-    fontSize: 22,
-    lineHeight: 28,
-    fontWeight: '900',
-    color: '#1d2320',
-  },
-  sectionLabel: {
-    fontSize: 17,
-    lineHeight: 24,
-    fontWeight: '800',
-    color: '#1e2528',
-  },
-  filterRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-  },
-  filterChip: {
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: '#c4cbc6',
-    backgroundColor: '#ffffff',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-  },
-  filterChipSelected: {
-    borderColor: '#1f6a42',
-    backgroundColor: '#edf7ef',
-  },
-  filterChipText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#5a6361',
-  },
-  filterChipTextSelected: {
-    color: '#1f6a42',
-  },
-  cardList: {
-    gap: Spacing.two,
-  },
-  campaignCard: {
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: '#d6dbd6',
-    backgroundColor: '#ffffff',
-    padding: 12,
-    gap: 8,
-  },
-  campaignCardSelected: {
-    borderColor: '#1f6a42',
-    backgroundColor: '#f3faf5',
-  },
-  campaignHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    gap: 10,
-  },
-  campaignTitle: {
+  metricCard: {
     flex: 1,
-    fontSize: 16,
-    lineHeight: 22,
+    borderRadius: 14,
+    minHeight: 108,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    justifyContent: 'space-between',
+  },
+  metricCardGreen: {
+    backgroundColor: '#06b646',
+  },
+  metricCardPurple: {
+    backgroundColor: '#5f55f5',
+  },
+  metricValue: {
+    color: '#ffffff',
+    fontSize: 34,
+    lineHeight: 38,
     fontWeight: '800',
-    color: '#20242a',
   },
-  statusPill: {
-    fontSize: 11,
-    lineHeight: 16,
-    fontWeight: '800',
-    color: '#37584a',
-    borderRadius: 999,
-    backgroundColor: '#e6f2eb',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+  metricLabel: {
+    color: '#eef2ff',
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '700',
   },
-  campaignMeta: {
-    color: '#5f6872',
-    fontSize: 13,
-    lineHeight: 18,
-  },
-  detailCard: {
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: '#d8ddd6',
+  sectionCard: {
+    borderRadius: 14,
     backgroundColor: '#ffffff',
-    padding: Spacing.three,
-    gap: 8,
+    borderWidth: 1,
+    borderColor: '#e5e7eb',
+    paddingHorizontal: 16,
+    paddingVertical: 16,
+    gap: 12,
+    shadowColor: '#111827',
+    shadowOpacity: 0.07,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 3,
   },
-  detailTitle: {
-    fontSize: 18,
-    lineHeight: 25,
-    fontWeight: '800',
-    color: '#1a1f24',
-  },
-  detailSubTitle: {
-    color: '#4f5862',
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  recentHeader: {
-    marginTop: 4,
-    width: '100%',
-    fontSize: 14,
-    lineHeight: 20,
-    fontWeight: '800',
-    color: '#26303a',
-  },
-  hint: {
-    color: '#69717a',
-    fontSize: 14,
-    lineHeight: 20,
-    width: '100%',
-    flexShrink: 1,
-  },
-  transactionRow: {
+  sectionHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    borderTopWidth: 1,
-    borderTopColor: '#edf1ed',
-    paddingTop: 8,
   },
-  transactionLeft: {
+  sectionTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  sectionTitle: {
+    color: '#111827',
+    fontSize: 20,
+    lineHeight: 26,
+    fontWeight: '800',
+  },
+  editLink: {
+    color: '#5a4fff',
+    fontSize: 16,
+    lineHeight: 20,
+    fontWeight: '600',
+  },
+  payoutInfoBox: {
+    borderRadius: 10,
+    backgroundColor: '#edf0f8',
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  payoutInfoText: {
+    color: '#4b5563',
+    fontSize: 15,
+    lineHeight: 20,
+  },
+  donationsList: {
+    gap: 8,
+  },
+  donationRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderRadius: 14,
+    backgroundColor: '#f3f4f6',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 10,
+  },
+  donationLeft: {
     flex: 1,
     paddingRight: 10,
     gap: 2,
   },
-  transactionDonor: {
-    color: '#1f252b',
-    fontSize: 14,
+  donationName: {
+    color: '#1f2937',
+    fontSize: 16,
+    lineHeight: 22,
     fontWeight: '700',
   },
-  transactionTime: {
-    color: '#7a838d',
-    fontSize: 12,
-  },
-  transactionAmount: {
-    color: '#1f6a42',
+  donationTime: {
+    color: '#6b7280',
     fontSize: 14,
+    lineHeight: 18,
+  },
+  donationAmount: {
+    color: '#08a53e',
+    fontSize: 18,
+    lineHeight: 24,
     fontWeight: '800',
   },
-  emptyStateCard: {
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: '#d8ddd6',
-    backgroundColor: '#ffffff',
-    padding: Spacing.three,
-  },
   emptyStateText: {
-    color: '#69717a',
+    color: '#6b7280',
+    fontSize: 15,
+    lineHeight: 20,
+  },
+  loadMoreButton: {
+    marginTop: 2,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#d3d7e2',
+    backgroundColor: '#ffffff',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 10,
+  },
+  loadMoreButtonText: {
+    color: '#4f46e5',
     fontSize: 14,
     lineHeight: 20,
+    fontWeight: '700',
   },
   primaryButton: {
     borderRadius: 999,

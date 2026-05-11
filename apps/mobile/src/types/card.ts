@@ -14,6 +14,8 @@ export interface Card {
     mediaPath: string;
     shareSlug: string;
     shareCount: number;
+    messageShareCount?: number;
+    emailShareCount?: number;
     status: CardStatus;
     createdAt: any;
     updatedAt: any;

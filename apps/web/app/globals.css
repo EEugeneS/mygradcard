@@ -1,8 +1,11 @@
+@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;900&family=Poppins:wght@400;600;800&display=swap');
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #17326e; /* deep blue background */
+  --foreground: #ffffff;
+  --card-bg: #ffffff;
+  --muted-text: #6b7280;
 }
 
 @theme inline {
@@ -12,15 +15,145 @@
   --font-mono: "SFMono-Regular", "SF Mono", Consolas, "Liberation Mono", monospace;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+:root {
+  --font-display: 'Playfair Display', Georgia, 'Times New Roman', serif;
+  --font-ui: 'Poppins', 'Avenir Next', 'Segoe UI', Helvetica, Arial, sans-serif;
+}
+
+html,
+body {
+  min-height: 100%;
+  background-color: var(--background);
 }
 
 body {
-  background: var(--background);
+  background-color: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans);
+  /* subtle dotted pattern similar to designs */
+  background-image: radial-gradient(rgba(255,255,255,0.03) 1px, transparent 1px);
+  background-size: 20px 20px;
+  -webkit-font-smoothing:antialiased;
+  -moz-osx-font-smoothing:grayscale;
+}
+
+/* Headings used across public page */
+h1, h2, h3 {
+  color: var(--foreground);
+  margin: 0;
+}
+
+h1 {
+  font-size: 3.5rem;
+  line-height: 1;
+  font-weight: 800;
+}
+
+h2 {
+  font-size: 2rem;
+  font-weight: 700;
+}
+
+.card-surface {
+  background: var(--card-bg);
+  color: #0f172a;
+  border-radius: 20px;
+}
+
+.muted { color: var(--muted-text); }
+
+.serif { font-family: var(--font-display); }
+.ui-font { font-family: var(--font-ui); }
+
+.card-stamp-shell {
+  border-radius: 28px;
+  line-height: 0;
+}
+
+.stamp-clip {
+  -webkit-clip-path: none;
+  clip-path: none;
+}
+
+.card-stamp-media {
+  display: block;
+  height: auto;
+}
+
+.card-template-shade {
+  background: rgba(16, 24, 40, 0.18);
+}
+
+.stamp-edge {
+  pointer-events: none;
+  position: absolute;
+  z-index: 10;
+}
+
+.stamp-corner {
+  pointer-events: none;
+  position: absolute;
+  z-index: 11;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--background);
+}
+
+.stamp-edge-top,
+.stamp-edge-bottom {
+  left: 12px;
+  right: 12px;
+  height: 18px;
+  background-image: radial-gradient(circle, var(--background) 0 8px, transparent 8.5px);
+  background-position: center;
+  background-repeat: repeat-x;
+  background-size: 28px 18px;
+}
+
+.stamp-edge-top {
+  top: -9px;
+}
+
+.stamp-edge-bottom {
+  bottom: -9px;
+}
+
+.stamp-edge-left,
+.stamp-edge-right {
+  top: 12px;
+  bottom: 12px;
+  width: 18px;
+  background-image: radial-gradient(circle, var(--background) 0 8px, transparent 8.5px);
+  background-position: center;
+  background-repeat: repeat-y;
+  background-size: 18px 28px;
+}
+
+.stamp-edge-left {
+  left: -9px;
+}
+
+.stamp-edge-right {
+  right: -9px;
+}
+
+.stamp-corner-top-left {
+  top: -9px;
+  left: -9px;
+}
+
+.stamp-corner-top-right {
+  top: -9px;
+  right: -9px;
+}
+
+.stamp-corner-bottom-left {
+  bottom: -9px;
+  left: -9px;
+}
+
+.stamp-corner-bottom-right {
+  right: -9px;
+  bottom: -9px;
 }

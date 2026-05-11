@@ -1,9 +1,13 @@
 import { Image } from 'expo-image';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import * as Clipboard from 'expo-clipboard';
 import * as ImagePicker from 'expo-image-picker';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Linking,
   Modal,
   Pressable,
   Share,
@@ -15,7 +19,6 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { AuthLanding } from '@/components/auth/auth-landing';
 import { AuthModal, type AuthStage } from '@/components/auth/auth-modal';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -23,43 +26,73 @@ import { Spacing } from '@/constants/theme';
 import { useAuth } from '@/hooks/use-auth';
 import { loginWithEmail, signUpWithEmail } from '@/services/auth';
 import {
-  archiveCard,
   attachCardMedia,
   createCardDraft,
-  deleteCard,
+  getCardById,
   getMyCards,
-  pauseCard,
   publishCard,
   recordCardShare,
   reserveShareSlug,
-  restoreArchivedCard,
-  resumeCard,
+  updateCardContent,
   updateCardDraftContent,
 } from '@/services/card';
-import { uploadCardMedia } from '@/services/storage';
+import { uploadCardMedia, uploadProfileImage } from '@/services/storage';
 import { createUserProfile, getUserProfile, updateUserProfile } from '@/services/user';
-import { buildCardMediaPath, formatCreatedTime, getCardTitle } from '@/lib/card-helpers';
+import { buildCardMediaPath } from '@/lib/card-helpers';
 import { buildShareLink, buildShareMessage } from '@/lib/share';
 import type { Card, CardMediaType } from '@/types/card';
+
+function toMillis(value: unknown): number {
+  if (!value) {
+    return 0;
+  }
+
+  if (typeof value === 'number') {
+    return value;
+  }
+
+  if (typeof value === 'string') {
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+
+  if (typeof value === 'object' && value !== null) {
+    const timestampLike = value as { toMillis?: () => number; seconds?: number };
+    if (typeof timestampLike.toMillis === 'function') {
+      return timestampLike.toMillis();
+    }
+
+    if (typeof timestampLike.seconds === 'number') {
+      return timestampLike.seconds * 1000;
+    }
+  }
+
+  return 0;
+}
 
 export default function HomeScreen() {
   const { user, loading: authLoading, logout } = useAuth();
   const { height } = useWindowDimensions();
 
-  const [authStage, setAuthStage] = useState<AuthStage>(null);
+  const [authStage, setAuthStage] = useState<AuthStage>('signup');
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const [signupFirstName, setSignupFirstName] = useState('');
-  const [signupLastName, setSignupLastName] = useState('');
   const [signupEmail, setSignupEmail] = useState('');
   const [signupPassword, setSignupPassword] = useState('');
+  const [onboardingName, setOnboardingName] = useState('');
+  const [onboardingSchool, setOnboardingSchool] = useState('');
+  const [onboardingProfilePhotoUri, setOnboardingProfilePhotoUri] = useState('');
+  const [onboardingCardImageUri, setOnboardingCardImageUri] = useState('');
+  const [onboardingPlans, setOnboardingPlans] = useState('');
+  const [onboardingCard, setOnboardingCard] = useState<Card | null>(null);
 
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
 
   const [profileName, setProfileName] = useState('');
   const [profileLoading, setProfileLoading] = useState(false);
+  const [directAppEntryAfterLogin, setDirectAppEntryAfterLogin] = useState(false);
 
   const [cardTitle, setCardTitle] = useState('');
   const [cardMessage, setCardMessage] = useState('');
@@ -71,9 +104,10 @@ export default function HomeScreen() {
   const [cardBusy, setCardBusy] = useState(false);
   const [shareBusy, setShareBusy] = useState(false);
   const [cardError, setCardError] = useState<string | null>(null);
-  const [cardModalVisible, setCardModalVisible] = useState(false);
-  const [cardStep, setCardStep] = useState<'content' | 'media'>('content');
-
+  const [campaignEmailModalVisible, setCampaignEmailModalVisible] = useState(false);
+  const [campaignEmailInput, setCampaignEmailInput] = useState('');
+  const [campaignEmailRecipients, setCampaignEmailRecipients] = useState<string[]>([]);
+  const [campaignEmailInputFocused, setCampaignEmailInputFocused] = useState(false);
   const authPanelMaxHeight = Math.min(Math.max(height * 0.82, 460), 760);
   const modalScrollKey = authStage ?? 'none';
 
@@ -81,6 +115,8 @@ export default function HomeScreen() {
     const loadProfile = async () => {
       if (!user) {
         setProfileName('');
+        setOnboardingCard(null);
+        setDirectAppEntryAfterLogin(false);
         setProfileLoading(false);
         return;
       }
@@ -88,9 +124,63 @@ export default function HomeScreen() {
       setProfileLoading(true);
 
       try {
-        const profile = await getUserProfile(user.uid);
-        setProfileName(profile?.name ?? '');
-        setAuthStage(null);
+        let profile = await getUserProfile(user.uid);
+
+        if (!profile && user.email) {
+          profile = await createUserProfile({
+            uid: user.uid,
+            email: user.email,
+            acceptedTerms: false,
+          });
+        }
+
+    setProfileName(profile?.name ?? '');
+
+        if (profile?.onboardingCardId) {
+          try {
+            const savedOnboardingCard = await getCardById(profile.onboardingCardId);
+            setOnboardingCard(savedOnboardingCard);
+          } catch {
+            setOnboardingCard(null);
+          }
+        } else {
+          setOnboardingCard(null);
+        }
+
+        if (profile?.onboardingCompleted) {
+          setAuthStage(null);
+          return;
+        }
+
+        if (directAppEntryAfterLogin) {
+          setAuthStage(null);
+          return;
+        }
+
+        const onboardingStep = profile?.onboardingStep;
+
+        if (onboardingStep === 5) {
+          setAuthStage('emails');
+        } else if (onboardingStep === 4) {
+          setAuthStage('contacts');
+        } else if (onboardingStep === 3) {
+          setAuthStage('card');
+        } else if (onboardingStep === 2) {
+          setOnboardingName(profile?.name ?? '');
+          setOnboardingSchool(profile?.school ?? '');
+          setOnboardingProfilePhotoUri(profile?.photoUrl ?? '');
+          setAuthStage('profile');
+        } else if (!profile?.name?.trim() || !profile?.school?.trim()) {
+          setOnboardingName(profile?.name ?? '');
+          setOnboardingSchool(profile?.school ?? '');
+          setOnboardingProfilePhotoUri(profile?.photoUrl ?? '');
+          setAuthStage('profile');
+        } else if (!profile?.onboardingCardCompleted) {
+          setAuthStage('card');
+        } else {
+          setAuthStage(null);
+        }
+
         setErrorMessage(null);
       } catch {
         setProfileName('');
@@ -100,7 +190,7 @@ export default function HomeScreen() {
     };
 
     void loadProfile();
-  }, [user]);
+  }, [user, directAppEntryAfterLogin]);
 
   useEffect(() => {
     const loadMyCards = async () => {
@@ -133,10 +223,50 @@ export default function HomeScreen() {
     return trimmed.split(' ')[0];
   }, [profileLoading, profileName, user?.email]);
 
-  const draftCards = useMemo(() => myCards.filter((card) => card.status === 'draft'), [myCards]);
-  const activeCards = useMemo(() => myCards.filter((card) => card.status === 'active'), [myCards]);
-  const pausedCards = useMemo(() => myCards.filter((card) => card.status === 'paused'), [myCards]);
-  const archivedCards = useMemo(() => myCards.filter((card) => card.status === 'archived'), [myCards]);
+  const campaignCard = useMemo(() => {
+    if (myCards.length === 0) {
+      return null;
+    }
+
+    const sorted = [...myCards].sort((a, b) => toMillis(b.updatedAt) - toMillis(a.updatedAt));
+    const activeCard = sorted.find((card) => card.status === 'active');
+    if (activeCard) {
+      return activeCard;
+    }
+
+    const pausedCard = sorted.find((card) => card.status === 'paused');
+    if (pausedCard) {
+      return pausedCard;
+    }
+
+    const draftCard = sorted.find((card) => card.status === 'draft');
+    if (draftCard) {
+      return draftCard;
+    }
+
+    return sorted[0];
+  }, [myCards]);
+
+  const campaignLink = useMemo(() => {
+    if (!campaignCard?.shareSlug) {
+      return '';
+    }
+
+    return buildShareLink(campaignCard.shareSlug);
+  }, [campaignCard?.shareSlug]);
+
+  const campaignMessageCount = campaignCard?.messageShareCount ?? 0;
+  const campaignEmailCount = campaignCard?.emailShareCount ?? 0;
+  const onboardingMessageCount = onboardingCard?.messageShareCount ?? 0;
+  const normalizedCampaignEmailInput = campaignEmailInput.trim().toLowerCase();
+  const isCampaignEmailValid = /^[^\s@]+@[^\s@]+$/.test(normalizedCampaignEmailInput);
+  const canAddCampaignRecipient =
+    isCampaignEmailValid &&
+    !campaignEmailRecipients.includes(normalizedCampaignEmailInput) &&
+    campaignEmailRecipients.length < 5;
+  const sharingCurrent = campaignMessageCount + campaignEmailCount;
+  const sharingGoalMax = sharingCurrent <= 20 ? 20 : Math.ceil(sharingCurrent / 20) * 20;
+  const sharingProgress = sharingGoalMax > 0 ? Math.min(sharingCurrent / sharingGoalMax, 1) : 0;
 
   const openLoginModal = () => {
     setErrorMessage(null);
@@ -146,30 +276,32 @@ export default function HomeScreen() {
 
   const openSignupModal = () => {
     setErrorMessage(null);
-    setSignupFirstName('');
-    setSignupLastName('');
+    setSignupEmail('');
     setSignupPassword('');
+    setOnboardingProfilePhotoUri('');
+    setOnboardingCardImageUri('');
+    setOnboardingPlans('');
     setAuthStage('signup');
   };
 
   const closeAuthModal = () => {
-    if (busy) {
+    if (busy || authStage === 'profile' || authStage === 'card') {
       return;
     }
     setErrorMessage(null);
-    setAuthStage(null);
+    setAuthStage('signup');
   };
 
   const onCreateAccount = async () => {
     try {
       setBusy(true);
       setErrorMessage(null);
+      setDirectAppEntryAfterLogin(false);
 
       const email = signupEmail.trim();
       const password = signupPassword;
-      const fullName = `${signupFirstName.trim()} ${signupLastName.trim()}`.trim();
 
-      if (!email || !password || !signupFirstName.trim() || !signupLastName.trim()) {
+      if (!email || !password) {
         setErrorMessage('Please complete all fields.');
         return;
       }
@@ -181,18 +313,268 @@ export default function HomeScreen() {
         acceptedTerms: true,
       });
 
-      if (fullName) {
-        // Store first+last name in the existing single `name` field for now.
-        await updateUserProfile({
-          uid: authResult.user.uid,
-          name: fullName,
-          school: '',
-        });
+      await updateUserProfile({
+        uid: authResult.user.uid,
+        name: '',
+        school: '',
+        acceptedTerms: true,
+        onboardingCompleted: false,
+        onboardingCardCompleted: false,
+        onboardingStep: 2,
+      });
+
+      setOnboardingName('');
+      setOnboardingSchool('');
+      setOnboardingProfilePhotoUri('');
+      setOnboardingCardImageUri('');
+      setOnboardingPlans('');
+      setAuthStage('profile');
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'Failed to create account.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onCompleteProfile = async () => {
+    if (!user) {
+      return;
+    }
+
+    try {
+      setBusy(true);
+      setErrorMessage(null);
+
+      const name = onboardingName.trim();
+      const school = onboardingSchool.trim();
+
+      if (!name || !school) {
+        setErrorMessage('Please complete your profile details.');
+        return;
       }
+
+      let photoUrl: string | undefined;
+      if (onboardingProfilePhotoUri && !onboardingProfilePhotoUri.startsWith('http')) {
+        photoUrl = await uploadProfileImage({
+          uid: user.uid,
+          imageUri: onboardingProfilePhotoUri,
+        });
+      } else if (onboardingProfilePhotoUri) {
+        photoUrl = onboardingProfilePhotoUri;
+      }
+
+      const updated = await updateUserProfile({
+        uid: user.uid,
+        name,
+        school,
+        photoUrl,
+        onboardingCompleted: false,
+        onboardingCardCompleted: false,
+        onboardingStep: 3,
+      });
+
+      setProfileName(updated.name || name);
+      setOnboardingProfilePhotoUri(updated.photoUrl || photoUrl || onboardingProfilePhotoUri);
+      setAuthStage('card');
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'Failed to complete profile setup.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onPickOnboardingCardImage = async () => {
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert('Permission required', 'Please allow photo access to continue.');
+      return;
+    }
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      quality: 0.9,
+      allowsEditing: false,
+    });
+
+    if (result.canceled || !result.assets?.[0]?.uri) {
+      return;
+    }
+
+    setOnboardingCardImageUri(result.assets[0].uri);
+  };
+
+  const onPickOnboardingProfilePhoto = async () => {
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert('Permission required', 'Please allow photo access to continue.');
+      return;
+    }
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      quality: 0.9,
+      allowsEditing: true,
+      aspect: [1, 1],
+    });
+
+    if (result.canceled || !result.assets?.[0]?.uri) {
+      return;
+    }
+
+    setOnboardingProfilePhotoUri(result.assets[0].uri);
+  };
+
+  const onCompleteOnboardingCard = async () => {
+    if (!user) {
+      return;
+    }
+
+    try {
+      setBusy(true);
+      setErrorMessage(null);
+
+      if (!onboardingCardImageUri) {
+        setErrorMessage('Please add a card photo to continue.');
+        return;
+      }
+
+      const name = onboardingName.trim() || profileName.trim() || 'Student';
+      const school = onboardingSchool.trim() || 'My School';
+      const title = `${name} Announcement`;
+      const message = onboardingPlans.trim() || `Hi, I'm ${name} from ${school}. Thanks for your support!`;
+
+      let onboardingCardRecord: Card;
+
+      if (onboardingCard?.id) {
+        onboardingCardRecord = await updateCardContent({
+          cardId: onboardingCard.id,
+          title,
+          message,
+        });
+
+        if (onboardingCardImageUri && !onboardingCardImageUri.startsWith('http')) {
+          const mediaUrl = await uploadCardMedia({
+            uid: user.uid,
+            cardId: onboardingCardRecord.id,
+            mediaUri: onboardingCardImageUri,
+          });
+
+          const mediaPath = buildCardMediaPath({
+            uid: user.uid,
+            cardId: onboardingCardRecord.id,
+            mediaUri: onboardingCardImageUri,
+            mediaType: 'image',
+          });
+
+          onboardingCardRecord = await attachCardMedia({
+            cardId: onboardingCardRecord.id,
+            mediaType: 'image',
+            mediaUrl,
+            mediaPath,
+          });
+        }
+      } else {
+        const draft = await createCardDraft({
+          ownerUid: user.uid,
+          title,
+          message,
+        });
+
+        const mediaUrl = await uploadCardMedia({
+          uid: user.uid,
+          cardId: draft.id,
+          mediaUri: onboardingCardImageUri,
+        });
+
+        const mediaPath = buildCardMediaPath({
+          uid: user.uid,
+          cardId: draft.id,
+          mediaUri: onboardingCardImageUri,
+          mediaType: 'image',
+        });
+
+        await attachCardMedia({
+          cardId: draft.id,
+          mediaType: 'image',
+          mediaUrl,
+          mediaPath,
+        });
+
+        const shareSlug = await reserveShareSlug({ cardId: draft.id, ownerUid: user.uid });
+
+        onboardingCardRecord = await publishCard({ cardId: draft.id, shareSlug });
+      }
+
+      await updateUserProfile({
+        uid: user.uid,
+        name,
+        school,
+        onboardingCompleted: false,
+        onboardingCardCompleted: true,
+        onboardingCardId: onboardingCardRecord.id,
+        onboardingStep: 4,
+      });
+
+      setOnboardingCard(onboardingCardRecord);
+      setOnboardingCardImageUri(onboardingCardRecord.mediaUrl || onboardingCardImageUri);
+      setAuthStage('contacts');
+      await refreshCards();
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'Failed to create onboarding card.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onCompleteContactsStep = async () => {
+    if (!user) {
+      return;
+    }
+
+    try {
+      setBusy(true);
+      setErrorMessage(null);
+
+      await updateUserProfile({
+        uid: user.uid,
+        name: onboardingName.trim() || profileName.trim() || 'Student',
+        school: onboardingSchool.trim() || 'My School',
+        onboardingCompleted: false,
+        onboardingCardCompleted: true,
+        onboardingCardId: onboardingCard?.id,
+        onboardingStep: 5,
+      });
+
+      setAuthStage('emails');
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'Failed to continue onboarding.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onCompleteEmailsStep = async () => {
+    if (!user) {
+      return;
+    }
+
+    try {
+      setBusy(true);
+      setErrorMessage(null);
+
+      await updateUserProfile({
+        uid: user.uid,
+        name: onboardingName.trim() || profileName.trim() || 'Student',
+        school: onboardingSchool.trim() || 'My School',
+        onboardingCompleted: true,
+        onboardingCardCompleted: true,
+        onboardingCardId: onboardingCard?.id,
+        onboardingStep: 5,
+      });
 
       setAuthStage(null);
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : 'Failed to create account.');
+      setErrorMessage(error instanceof Error ? error.message : 'Failed to finish onboarding.');
     } finally {
       setBusy(false);
     }
@@ -204,6 +586,7 @@ export default function HomeScreen() {
       setErrorMessage(null);
 
       await loginWithEmail(loginEmail.trim(), loginPassword);
+      setDirectAppEntryAfterLogin(true);
       setAuthStage(null);
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'Failed to sign in.');
@@ -215,23 +598,10 @@ export default function HomeScreen() {
   const onSignOut = async () => {
     try {
       await logout();
+      setDirectAppEntryAfterLogin(false);
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'Failed to sign out.');
     }
-  };
-
-  const onOpenCardModal = () => {
-    onStartNewCard();
-    setCardModalVisible(true);
-    setCardStep('content');
-    setCardError(null);
-  };
-
-  const onCloseCardModal = () => {
-    if (cardBusy) {
-      return;
-    }
-    setCardModalVisible(false);
   };
 
   const refreshCards = async () => {
@@ -335,7 +705,6 @@ export default function HomeScreen() {
       setDraftCard(card);
 
       await refreshCards();
-      setCardModalVisible(false);
     } catch (error) {
       setCardError(error instanceof Error ? error.message : 'Failed to save draft.');
     } finally {
@@ -364,7 +733,6 @@ export default function HomeScreen() {
 
       setDraftCard(activatedCard);
       await refreshCards();
-      setCardModalVisible(false);
     } catch (error) {
       setCardError(error instanceof Error ? error.message : 'Failed to publish card.');
     } finally {
@@ -395,8 +763,6 @@ export default function HomeScreen() {
     setPickedMediaType(card.mediaType || 'image');
     setLastUploadedMediaUri(card.mediaUrl || '');
     setCardError(null);
-    setCardStep('content');
-    setCardModalVisible(true);
   };
 
   const onQuickPublishDraft = async (card: Card) => {
@@ -429,111 +795,26 @@ export default function HomeScreen() {
     }
   };
 
-  const runCardMutation = async (action: () => Promise<void>, fallbackError: string) => {
-    try {
-      setCardBusy(true);
-      setCardError(null);
-      await action();
-      await refreshCards();
-    } catch (error) {
-      setCardError(error instanceof Error ? error.message : fallbackError);
-    } finally {
-      setCardBusy(false);
-    }
-  };
-
-  const onPauseCard = (card: Card) => {
-    void runCardMutation(async () => {
-      await pauseCard(card.id);
-    }, 'Failed to pause card.');
-  };
-
-  const onResumeCard = (card: Card) => {
-    void runCardMutation(async () => {
-      await resumeCard(card.id);
-    }, 'Failed to resume card.');
-  };
-
-  const onArchiveCard = (card: Card) => {
-    void runCardMutation(async () => {
-      await archiveCard(card.id);
-    }, 'Failed to archive card.');
-  };
-
-  const onRestoreArchivedCard = (card: Card) => {
-    void runCardMutation(async () => {
-      await restoreArchivedCard(card.id);
-    }, 'Failed to restore card.');
-  };
-
-  const onDeleteCard = (card: Card) => {
-    Alert.alert('Delete card permanently?', 'This action cannot be undone.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete permanently',
-        style: 'destructive',
-        onPress: () => {
-          void runCardMutation(async () => {
-            await deleteCard(card.id);
-
-            if (draftCard?.id === card.id) {
-              onStartNewCard();
-            }
-          }, 'Failed to delete card.');
-        },
-      },
-    ]);
-  };
-
-  const onOpenCardActions = (card: Card) => {
-    const shareLink = card.shareSlug ? buildShareLink(card.shareSlug) : '';
-    const actions: Array<{ text: string; onPress?: () => void; style?: 'default' | 'cancel' | 'destructive' }> = [];
-
-    if (card.status === 'draft') {
-      actions.push({ text: 'Edit draft', onPress: () => onEditExistingCard(card) });
-      actions.push({ text: 'Publish', onPress: () => void onQuickPublishDraft(card) });
-      actions.push({ text: 'Archive', onPress: () => onArchiveCard(card) });
-      actions.push({ text: 'Delete permanently', style: 'destructive', onPress: () => onDeleteCard(card) });
+  const onCopyCampaignLink = async () => {
+    if (!campaignLink) {
+      return;
     }
 
-    if (card.status === 'active') {
-      actions.push({ text: 'Pause', onPress: () => onPauseCard(card) });
-      if (shareLink) {
-        actions.push({ text: 'Share', onPress: () => void onShareByLink(card.id, shareLink) });
-      }
-      actions.push({ text: 'Archive', onPress: () => onArchiveCard(card) });
-    }
-
-    if (card.status === 'paused') {
-      actions.push({ text: 'Resume', onPress: () => onResumeCard(card) });
-      actions.push({ text: 'Archive', onPress: () => onArchiveCard(card) });
-    }
-
-    if (card.status === 'archived') {
-      actions.push({ text: 'Restore to paused', onPress: () => onRestoreArchivedCard(card) });
-      actions.push({ text: 'Delete permanently', style: 'destructive', onPress: () => onDeleteCard(card) });
-    }
-
-    actions.push({ text: 'Cancel', style: 'cancel' });
-    Alert.alert(getCardTitle(card), 'Choose an action', actions);
+    await Clipboard.setStringAsync(campaignLink);
+    Alert.alert('Copied', 'Your card link has been copied.');
   };
 
-  const onContinueToMediaStep = async () => {
-    try {
-      setCardBusy(true);
-      setCardError(null);
-      const card = await ensureDraftCard();
-      setDraftCard(card);
-      setCardStep('media');
-    } catch (error) {
-      setCardError(error instanceof Error ? error.message : 'Please complete required info.');
-    } finally {
-      setCardBusy(false);
+  const onPreviewCampaign = async () => {
+    if (!campaignLink) {
+      return;
     }
+
+    await Linking.openURL(campaignLink);
   };
 
-  const onShareByLink = async (cardId: string, link: string) => {
-    if (!link.trim()) {
+  const onSendCampaignMessage = async () => {
+    if (!user || !campaignCard?.id || !campaignLink) {
+      Alert.alert('Card unavailable', 'Please complete your campaign card first.');
       return;
     }
 
@@ -541,15 +822,13 @@ export default function HomeScreen() {
       setShareBusy(true);
       setCardError(null);
 
-      const message = buildShareMessage(link);
+      const message = buildShareMessage(campaignLink);
       const result = await Share.share({
         message,
       });
 
-      // Only record the share if user actually completed the action (not dismissed)
       if (result.action === 'sharedAction') {
-        await recordCardShare(cardId);
-        // Refresh cards to display updated share count
+        await recordCardShare(campaignCard.id);
         await refreshCards();
       }
     } catch (error) {
@@ -559,63 +838,88 @@ export default function HomeScreen() {
     }
   };
 
-  const renderCardList = (cards: Card[], emptyText: string, options?: { allowPublish?: boolean; allowShare?: boolean }) => {
-    if (cards.length === 0) {
-      return <ThemedText style={styles.emptyText}>{emptyText}</ThemedText>;
+  const onShareOnboardingCard = async () => {
+    if (!onboardingCard?.id || !onboardingCard.shareSlug) {
+      setErrorMessage('Please complete the card first.');
+      return;
     }
 
-    return cards.map((card) => (
-      <Pressable key={card.id} style={styles.projectCard} onPress={() => onEditExistingCard(card)}>
-        <ThemedView style={styles.projectThumb}>
-          {card.mediaUrl && card.mediaType === 'image' ? (
-            <Image source={{ uri: card.mediaUrl }} style={styles.projectThumbImage} contentFit="cover" />
-          ) : (
-            <ThemedText style={styles.thumbFallback}>□</ThemedText>
-          )}
-        </ThemedView>
+    try {
+      setShareBusy(true);
+      setErrorMessage(null);
 
-        <ThemedView style={styles.projectContent}>
-          <ThemedText style={styles.projectTitle} numberOfLines={2}>
-            {getCardTitle(card)}
-          </ThemedText>
-          <ThemedText style={styles.projectMeta}>{formatCreatedTime(card.createdAt)}</ThemedText>
-          {options?.allowPublish ? (
-            <View style={styles.inlineActionRow}>
-              <Pressable
-                style={styles.inlinePublishButton}
-                onPress={() => void onQuickPublishDraft(card)}
-                disabled={cardBusy}>
-                <ThemedText style={styles.inlinePublishText}>Publish</ThemedText>
-              </Pressable>
-            </View>
-          ) : null}
-          {options?.allowShare && card.shareSlug ? (
-            <View>
-              <View style={styles.inlineActionRow}>
-                <Pressable
-                  style={styles.inlinePublishButton}
-                  onPress={() => void onShareByLink(card.id, buildShareLink(card.shareSlug || ''))}
-                  disabled={shareBusy}>
-                  <ThemedText style={styles.inlinePublishText}>Share</ThemedText>
-                </Pressable>
-              </View>
-              {card.shareCount > 0 ? (
-                <ThemedText style={styles.shareCountText}>Shared {card.shareCount} time{card.shareCount !== 1 ? 's' : ''}</ThemedText>
-              ) : null}
-            </View>
-          ) : null}
-        </ThemedView>
+      const message = buildShareMessage(buildShareLink(onboardingCard.shareSlug));
+      const result = await Share.share({
+        message,
+      });
 
-        <Pressable style={styles.projectDotsTouch} onPress={() => onOpenCardActions(card)} disabled={cardBusy}>
-          <ThemedText style={styles.projectDots}>⋮</ThemedText>
-        </Pressable>
-      </Pressable>
-    ));
+      if (result.action === 'sharedAction') {
+        await recordCardShare(onboardingCard.id);
+        const updatedCard = await getCardById(onboardingCard.id);
+        setOnboardingCard(updatedCard);
+        await refreshCards();
+      }
+    } catch (error) {
+      setCardError(error instanceof Error ? error.message : 'Failed to open share sheet.');
+    } finally {
+      setShareBusy(false);
+    }
+  };
+
+  const onOpenCampaignEmailModal = () => {
+    setCampaignEmailModalVisible(true);
+  };
+
+  const onCloseCampaignEmailModal = () => {
+    setCampaignEmailModalVisible(false);
+    setCampaignEmailInput('');
+    setCampaignEmailRecipients([]);
+    setCampaignEmailInputFocused(false);
+  };
+
+  const onAddCampaignRecipient = () => {
+    if (!canAddCampaignRecipient) {
+      return;
+    }
+
+    setCampaignEmailRecipients((prev) => [...prev, normalizedCampaignEmailInput]);
+    setCampaignEmailInput('');
+  };
+
+  const onRemoveCampaignRecipient = (email: string) => {
+    setCampaignEmailRecipients((prev) => prev.filter((item) => item !== email));
+  };
+
+  const onBackToOnboardingCard = async () => {
+    if (!user) {
+      return;
+    }
+
+    try {
+      setBusy(true);
+      setErrorMessage(null);
+
+      await updateUserProfile({
+        uid: user.uid,
+        name: onboardingName.trim() || profileName.trim() || 'Student',
+        school: onboardingSchool.trim() || 'My School',
+        onboardingCompleted: false,
+        onboardingCardCompleted: true,
+        onboardingCardId: onboardingCard?.id,
+        onboardingStep: 3,
+      });
+
+      setAuthStage('card');
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'Failed to go back to the card step.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
-    <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
+    <ThemedView style={[styles.container, !authLoading && authStage !== null && styles.containerAuthFlow]}>
+      <SafeAreaView style={[styles.safeArea, !authLoading && authStage !== null && styles.safeAreaAuthFlow]}>
         {authLoading && (
           <ThemedView style={styles.loadingState}>
             <ActivityIndicator size="large" color="#1f6a42" />
@@ -623,176 +927,240 @@ export default function HomeScreen() {
           </ThemedView>
         )}
 
-        {!authLoading && !user && (
-          <AuthLanding
-            userPresent={false}
-            firstName={firstName}
-            onOpenLoginModal={openLoginModal}
-            onOpenSignupModal={openSignupModal}
+        {!authLoading && authStage !== null && (
+          <AuthModal
+            stage={authStage ?? 'signup'}
+            busy={busy || shareBusy}
+            errorMessage={errorMessage}
+            modalScrollKey={modalScrollKey}
+            authPanelMaxHeight={authPanelMaxHeight}
+            loginEmail={loginEmail}
+            loginPassword={loginPassword}
+            signupEmail={signupEmail}
+            signupPassword={signupPassword}
+            profileName={onboardingName}
+            profileSchool={onboardingSchool}
+            profilePhotoUri={onboardingProfilePhotoUri}
+            onboardingCardImageUri={onboardingCardImageUri}
+            onboardingPlans={onboardingPlans}
+            onClose={closeAuthModal}
+            onOpenSignup={openSignupModal}
+            onSwitchToLoginFromSignup={() => {
+              setLoginEmail(signupEmail.trim());
+              setLoginPassword('');
+              setErrorMessage(null);
+              setAuthStage('login');
+            }}
+            onLogin={() => void onLogin()}
+            onCreateAccount={() => void onCreateAccount()}
+            onCompleteProfile={() => void onCompleteProfile()}
+            onPickProfilePhoto={() => void onPickOnboardingProfilePhoto()}
+            onPickOnboardingCardImage={() => void onPickOnboardingCardImage()}
+            onCompleteCard={() => void onCompleteOnboardingCard()}
+            onShareOnboardingCard={() => void onShareOnboardingCard()}
+            onCompleteContactsStep={() => void onCompleteContactsStep()}
+            onCompleteEmailsStep={() => void onCompleteEmailsStep()}
+            onBackToProfile={() => setAuthStage('profile')}
+            onBackToCard={() => void onBackToOnboardingCard()}
+            setLoginEmail={setLoginEmail}
+            setLoginPassword={setLoginPassword}
+            setSignupEmail={setSignupEmail}
+            setSignupPassword={setSignupPassword}
+            setProfileName={setOnboardingName}
+            setProfileSchool={setOnboardingSchool}
+            setOnboardingPlans={setOnboardingPlans}
+            campaignMessagesSent={onboardingMessageCount}
           />
         )}
 
-        {!authLoading && user && (
+        {!authLoading && user && authStage === null && (
           <>
             <ScrollView contentContainerStyle={styles.screenContent} showsVerticalScrollIndicator={false}>
-              <View style={styles.titleRow}>
-                <ThemedText style={styles.pageTitle}>Fundraising</ThemedText>
+              <View style={styles.campaignHeader}>
+                <ThemedText style={styles.campaignTitle}>My Campaign</ThemedText>
+                <ThemedText style={styles.campaignSubtitle}>Manage your graduation card and reach more people</ThemedText>
               </View>
 
-              <ThemedText style={styles.sectionHeader}>Drafts</ThemedText>
-              <View style={styles.sectionList}>{renderCardList(draftCards, '', { allowPublish: true })}</View>
+              <ThemedView style={styles.cardPanel}>
+                <View style={styles.cardPanelHeader}>
+                  <ThemedText style={styles.cardPanelTitle}>Your Card</ThemedText>
+                  <Pressable style={styles.previewLink} onPress={() => void onPreviewCampaign()} disabled={!campaignLink}>
+                    <MaterialCommunityIcons name="eye-outline" size={15} color="#4f46e5" />
+                    <ThemedText style={styles.previewLinkText}>Preview</ThemedText>
+                  </Pressable>
+                </View>
 
-              <ThemedText style={[styles.sectionHeader, styles.sectionGap]}>Active</ThemedText>
-              <View style={styles.sectionList}>{renderCardList(activeCards, '', { allowShare: true })}</View>
-
-              <ThemedText style={[styles.sectionHeader, styles.sectionGap]}>Paused</ThemedText>
-              <View style={styles.sectionList}>{renderCardList(pausedCards, '')}</View>
-
-              <ThemedText style={[styles.sectionHeader, styles.sectionGap]}>Archived</ThemedText>
-              <View style={styles.sectionList}>{renderCardList(archivedCards, '')}</View>
-            </ScrollView>
-
-            <ThemedView style={styles.bottomCtaWrap}>
-              <Pressable style={styles.startButton} onPress={onOpenCardModal}>
-                <ThemedText style={styles.startButtonText}>+ Start a Fundraising</ThemedText>
-              </Pressable>
-            </ThemedView>
-
-            <Modal visible={cardModalVisible} transparent animationType="slide" onRequestClose={onCloseCardModal}>
-              <ThemedView style={styles.modalBackdrop}>
-                <Pressable style={styles.modalBackdropTouch} onPress={onCloseCardModal} />
-                <ThemedView style={styles.sheet}>
-                  <ThemedView style={styles.sheetHeader}>
-                    <ThemedText style={styles.sheetTitle}>
-                      {cardStep === 'content' ? 'Step 1: Details' : 'Step 2: Media'}
-                    </ThemedText>
-                    <Pressable onPress={onCloseCardModal} disabled={cardBusy}>
-                      <ThemedText style={styles.signOutLink}>Close</ThemedText>
+                <ThemedView style={styles.linkBox}>
+                  <ThemedText style={styles.linkBoxLabel}>Share your card link:</ThemedText>
+                  <View style={styles.linkRow}>
+                    <View style={styles.linkFieldWrap}>
+                      <ThemedText style={styles.linkFieldText} numberOfLines={1}>
+                        {campaignLink || 'Your card link will appear here'}
+                      </ThemedText>
+                    </View>
+                    <Pressable style={styles.copyButton} onPress={() => void onCopyCampaignLink()} disabled={!campaignLink}>
+                      <MaterialCommunityIcons name="content-copy" size={14} color="#5d6470" />
+                      <ThemedText style={styles.copyButtonText}>Copy</ThemedText>
                     </Pressable>
-                  </ThemedView>
-
-                  {cardStep === 'content' ? (
-                    <>
-                      <TextInput
-                        value={cardTitle}
-                        onChangeText={setCardTitle}
-                        placeholder="Fundraising title"
-                        style={styles.input}
-                      />
-                      <TextInput
-                        value={cardMessage}
-                        onChangeText={setCardMessage}
-                        placeholder="Tell people what you're fundraising for"
-                        style={[styles.input, styles.messageInput]}
-                        multiline
-                        scrollEnabled
-                        textAlignVertical="top"
-                      />
-
-                      {cardError ? <ThemedText style={styles.errorText}>{cardError}</ThemedText> : null}
-
-                      <Pressable
-                        style={styles.primaryActionButton}
-                        onPress={() => void onContinueToMediaStep()}
-                        disabled={cardBusy}>
-                        {cardBusy ? (
-                          <ActivityIndicator color="#ffffff" />
-                        ) : (
-                          <ThemedText style={styles.publishButtonText}>Continue</ThemedText>
-                        )}
-                      </Pressable>
-                    </>
-                  ) : (
-                    <>
-                      <Pressable style={styles.secondaryButton} onPress={() => void onPickMedia()}>
-                        <ThemedText style={styles.secondaryButtonText}>
-                          {pickedMediaUri ? 'Replace media' : 'Upload image or video'}
-                        </ThemedText>
-                      </Pressable>
-
-                      {pickedMediaUri ? (
-                        <ThemedView style={styles.previewBox}>
-                          {pickedMediaType === 'image' ? (
-                            <Image source={{ uri: pickedMediaUri }} style={styles.previewImage} contentFit="cover" />
-                          ) : (
-                            <ThemedView style={styles.videoPreviewFallback}>
-                              <ThemedText style={styles.videoPreviewTitle}>Video selected</ThemedText>
-                              <ThemedText style={styles.videoPreviewSub} numberOfLines={2}>
-                                {pickedMediaUri}
-                              </ThemedText>
-                            </ThemedView>
-                          )}
-                        </ThemedView>
-                      ) : (
-                        <ThemedText style={styles.emptyText}>Add at least one image or video before publish.</ThemedText>
-                      )}
-
-                      {cardError ? <ThemedText style={styles.errorText}>{cardError}</ThemedText> : null}
-
-                      <ThemedView style={styles.actionRow}>
-                        <Pressable
-                          style={[styles.draftButton, styles.actionButtonHalf]}
-                          onPress={() => void onSaveDraft()}
-                          disabled={cardBusy}>
-                          {cardBusy ? (
-                            <ActivityIndicator color="#1f6a42" />
-                          ) : (
-                            <ThemedText style={styles.draftButtonText}>Save draft</ThemedText>
-                          )}
-                        </Pressable>
-
-                        <Pressable
-                          style={[styles.publishButton, styles.actionButtonHalf]}
-                          onPress={() => void onPublishCard()}
-                          disabled={cardBusy || draftCard?.status === 'active'}>
-                          {cardBusy ? (
-                            <ActivityIndicator color="#ffffff" />
-                          ) : (
-                            <ThemedText style={styles.publishButtonText}>Publish</ThemedText>
-                          )}
-                        </Pressable>
-                      </ThemedView>
-
-                      <Pressable onPress={() => setCardStep('content')} disabled={cardBusy}>
-                        <ThemedText style={styles.signOutLink}>Back to details</ThemedText>
-                      </Pressable>
-                    </>
-                  )}
+                  </View>
                 </ThemedView>
+
+                <View style={styles.statsRow}>
+                  <ThemedView style={[styles.statCell, styles.statCellLeft]}>
+                    <ThemedText style={styles.statCellValue}>{campaignMessageCount}</ThemedText>
+                    <ThemedText style={styles.statCellLabel}>Messages Sent</ThemedText>
+                  </ThemedView>
+                  <ThemedView style={[styles.statCell, styles.statCellRight]}>
+                    <ThemedText style={styles.statCellValue}>{campaignEmailCount}</ThemedText>
+                    <ThemedText style={styles.statCellLabel}>Emails Sent</ThemedText>
+                  </ThemedView>
+                </View>
               </ThemedView>
-            </Modal>
+
+              <ThemedView style={styles.spreadPanel}>
+                <ThemedText style={styles.spreadTitle}>Spread the Word</ThemedText>
+                <ThemedText style={styles.spreadSubtitle}>Send your card to more friends and family to increase donations</ThemedText>
+
+                <ThemedView style={styles.goalCard}>
+                  <View style={styles.goalHeader}>
+                    <ThemedText style={styles.goalLabel}>Sharing Goal</ThemedText>
+                    <ThemedText style={styles.goalCount}>{`${sharingCurrent}/${sharingGoalMax}`}</ThemedText>
+                  </View>
+
+                  <View style={styles.goalTrack}>
+                    <LinearGradient
+                      colors={['#6f67ff', '#b44cff']}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 0 }}
+                      style={[styles.goalFill, { width: `${sharingProgress * 100}%` }]}
+                    />
+                  </View>
+                </ThemedView>
+
+                <Pressable
+                  style={[styles.messageButton, (shareBusy || !campaignLink) && styles.buttonDisabled]}
+                  onPress={() => void onSendCampaignMessage()}
+                  disabled={shareBusy || !campaignLink}>
+                  <View style={styles.actionButtonRow}>
+                    <MaterialCommunityIcons name="message-outline" size={18} color="#ffffff" />
+                    <ThemedText style={styles.messageButtonText}>Send Text Message</ThemedText>
+                  </View>
+                </Pressable>
+
+                <Pressable style={styles.emailButton} onPress={onOpenCampaignEmailModal}>
+                  <View style={styles.actionButtonRow}>
+                    <MaterialCommunityIcons name="email-outline" size={18} color="#ffffff" />
+                    <ThemedText style={styles.emailButtonText}>Send Email</ThemedText>
+                  </View>
+                </Pressable>
+              </ThemedView>
+
+              <LinearGradient
+                colors={['#6f42f5', '#8a2be2']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.tipCard}>
+                <View style={styles.tipHeaderRow}>
+                  <MaterialCommunityIcons name="lightbulb-on-outline" size={18} color="#ffffff" />
+                  <ThemedText style={styles.tipTitle}>Pro Tip</ThemedText>
+                </View>
+                <ThemedText style={styles.tipText}>
+                  The more people you reach, the more support you will receive. Try sending to extended family, neighbors, and community groups.
+                </ThemedText>
+              </LinearGradient>
+
+              {!campaignCard ? (
+                <Pressable style={styles.createFallbackButton} onPress={() => setAuthStage('card')}>
+                  <ThemedText style={styles.createFallbackButtonText}>Create your campaign card</ThemedText>
+                </Pressable>
+              ) : null}
+
+              {cardError ? <ThemedText style={styles.errorText}>{cardError}</ThemedText> : null}
+            </ScrollView>
           </>
         )}
 
-        <AuthModal
-          stage={authStage}
-          busy={busy}
-          errorMessage={errorMessage}
-          modalScrollKey={modalScrollKey}
-          authPanelMaxHeight={authPanelMaxHeight}
-          loginEmail={loginEmail}
-          loginPassword={loginPassword}
-          signupFirstName={signupFirstName}
-          signupLastName={signupLastName}
-          signupEmail={signupEmail}
-          signupPassword={signupPassword}
-          onClose={closeAuthModal}
-          onOpenSignup={openSignupModal}
-          onSwitchToLoginFromSignup={() => {
-            setLoginEmail(signupEmail.trim());
-            setLoginPassword('');
-            setErrorMessage(null);
-            setAuthStage('login');
-          }}
-          onLogin={() => void onLogin()}
-          onCreateAccount={() => void onCreateAccount()}
-          setLoginEmail={setLoginEmail}
-          setLoginPassword={setLoginPassword}
-          setSignupFirstName={setSignupFirstName}
-          setSignupLastName={setSignupLastName}
-          setSignupEmail={setSignupEmail}
-          setSignupPassword={setSignupPassword}
-        />
+        <Modal
+          visible={campaignEmailModalVisible}
+          transparent
+          animationType="fade"
+          onRequestClose={onCloseCampaignEmailModal}>
+          <View style={styles.campaignEmailModalBackdrop}>
+            <View style={styles.campaignEmailModalCard}>
+              <View style={styles.campaignEmailModalHeader}>
+                <ThemedText style={styles.campaignEmailModalTitle}>Send Email Invitations</ThemedText>
+                <Pressable onPress={onCloseCampaignEmailModal} hitSlop={8}>
+                  <MaterialCommunityIcons name="close" size={20} color="#9ca3af" />
+                </Pressable>
+              </View>
+
+              <ThemedText style={styles.campaignEmailModalSubtitle}>Add email addresses and we'll send your card</ThemedText>
+
+              <ThemedText style={styles.campaignEmailFieldLabel}>Email Addresses</ThemedText>
+              <View style={styles.campaignEmailsInputRow}>
+                <View
+                  style={[
+                    styles.campaignEmailsInputFocusRing,
+                    campaignEmailInputFocused && styles.campaignEmailsInputFocusRingActive,
+                  ]}>
+                  <TextInput
+                    value={campaignEmailInput}
+                    onChangeText={setCampaignEmailInput}
+                    onFocus={() => setCampaignEmailInputFocused(true)}
+                    onBlur={() => setCampaignEmailInputFocused(false)}
+                    placeholder="friend@email.com"
+                    autoCapitalize="none"
+                    keyboardType="email-address"
+                    placeholderTextColor="#9ca3af"
+                    style={styles.campaignEmailsInputField}
+                  />
+                </View>
+                <Pressable
+                  style={[
+                    styles.campaignEmailsAddButton,
+                    canAddCampaignRecipient && styles.campaignEmailsAddButtonEnabled,
+                  ]}
+                  onPress={onAddCampaignRecipient}
+                  disabled={!canAddCampaignRecipient}>
+                  <ThemedText style={styles.campaignEmailsAddButtonText}>Add</ThemedText>
+                </Pressable>
+              </View>
+
+              {campaignEmailRecipients.length > 0 ? (
+                <View style={styles.campaignEmailsRecipientsWrap}>
+                  <ThemedText style={styles.campaignEmailsRecipientsTitle}>{`Recipients (${campaignEmailRecipients.length})`}</ThemedText>
+                  <ScrollView style={styles.campaignEmailsRecipientsList} nestedScrollEnabled>
+                    {campaignEmailRecipients.map((email) => (
+                      <View key={email} style={styles.campaignEmailsRecipientItem}>
+                        <MaterialCommunityIcons name="email-outline" size={16} color="#9333ea" />
+                        <ThemedText style={styles.campaignEmailsRecipientText} numberOfLines={1}>
+                          {email}
+                        </ThemedText>
+                        <Pressable onPress={() => onRemoveCampaignRecipient(email)}>
+                          <ThemedText style={styles.campaignEmailsRecipientRemove}>✕</ThemedText>
+                        </Pressable>
+                      </View>
+                    ))}
+                  </ScrollView>
+                </View>
+              ) : null}
+
+              <View style={styles.campaignEmailsHelpBox}>
+                <ThemedText style={styles.campaignEmailsHelpText}>
+                  <ThemedText style={styles.campaignEmailsHelpBold}>We'll send for you:</ThemedText> Once you submit, we'll send your custom card link to all the email addresses above.
+                </ThemedText>
+              </View>
+
+              <Pressable style={[styles.campaignEmailsSendButton, styles.primaryButtonDisabled]} disabled>
+                <View style={styles.actionButtonRow}>
+                  <MaterialCommunityIcons name="email-outline" size={18} color="#ffffff" />
+                  <ThemedText style={styles.campaignEmailsSendButtonText}>{`Send to ${campaignEmailRecipients.length} People`}</ThemedText>
+                </View>
+              </Pressable>
+            </View>
+          </View>
+        </Modal>
+
       </SafeAreaView>
     </ThemedView>
   );
@@ -801,16 +1169,23 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f3f2ef',
+    backgroundColor: '#efedf7',
+  },
+  containerAuthFlow: {
+    backgroundColor: '#efedf7',
   },
   safeArea: {
     flex: 1,
     paddingHorizontal: Spacing.three,
     paddingTop: Spacing.two,
   },
+  safeAreaAuthFlow: {
+    paddingHorizontal: 0,
+    paddingTop: 0,
+  },
   screenContent: {
-    gap: Spacing.two,
-    paddingBottom: 180,
+    gap: Spacing.three,
+    paddingBottom: 120,
   },
   loadingState: {
     flex: 1,
@@ -826,6 +1201,275 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     marginBottom: Spacing.one,
+  },
+  campaignHeader: {
+    marginTop: Spacing.one,
+    gap: 3,
+  },
+  campaignTitle: {
+    color: '#111827',
+    fontSize: 24,
+    lineHeight: 30,
+    fontWeight: '800',
+  },
+  campaignSubtitle: {
+    color: '#4b5563',
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '500',
+  },
+  cardPanel: {
+    borderRadius: 18,
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#e7e8ef',
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+    gap: 12,
+    shadowColor: '#111827',
+    shadowOpacity: 0.08,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 3,
+  },
+  cardPanelHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  cardPanelTitle: {
+    color: '#111827',
+    fontSize: 20,
+    lineHeight: 26,
+    fontWeight: '800',
+  },
+  previewLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  previewLinkText: {
+    color: '#4f46e5',
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: '700',
+  },
+  linkBox: {
+    borderRadius: 14,
+    backgroundColor: '#f2effa',
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    gap: 8,
+  },
+  linkBoxLabel: {
+    color: '#4b5563',
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '500',
+  },
+  linkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  linkFieldWrap: {
+    flex: 1,
+    minHeight: 42,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#d7d9e1',
+    backgroundColor: '#ffffff',
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+  },
+  linkFieldText: {
+    color: '#1f2937',
+    fontSize: 15,
+    lineHeight: 20,
+  },
+  copyButton: {
+    minHeight: 42,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#d7d9e1',
+    backgroundColor: '#f8fafc',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+    flexDirection: 'row',
+    gap: 6,
+  },
+  copyButtonText: {
+    color: '#4b5563',
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: '700',
+  },
+  statsRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  statCell: {
+    flex: 1,
+    borderRadius: 12,
+    paddingVertical: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+  },
+  statCellLeft: {
+    backgroundColor: '#e6e9f5',
+  },
+  statCellRight: {
+    backgroundColor: '#efeaf6',
+  },
+  statCellValue: {
+    color: '#4f46e5',
+    fontSize: 24,
+    lineHeight: 30,
+    fontWeight: '800',
+  },
+  statCellLabel: {
+    color: '#4b5563',
+    fontSize: 14,
+    lineHeight: 18,
+    fontWeight: '500',
+  },
+  spreadPanel: {
+    borderRadius: 18,
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#e7e8ef',
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+    gap: 12,
+    shadowColor: '#111827',
+    shadowOpacity: 0.08,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 3,
+  },
+  spreadTitle: {
+    color: '#111827',
+    fontSize: 20,
+    lineHeight: 26,
+    fontWeight: '800',
+  },
+  spreadSubtitle: {
+    color: '#4b5563',
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '500',
+  },
+  goalCard: {
+    borderRadius: 14,
+    backgroundColor: '#f3f0fb',
+    paddingHorizontal: 12,
+    paddingTop: 10,
+    paddingBottom: 12,
+    gap: 10,
+  },
+  goalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  goalLabel: {
+    color: '#4b5563',
+    fontSize: 16,
+    lineHeight: 20,
+    fontWeight: '600',
+  },
+  goalCount: {
+    color: '#4f46e5',
+    fontSize: 24,
+    lineHeight: 30,
+    fontWeight: '800',
+  },
+  goalTrack: {
+    height: 16,
+    borderRadius: 999,
+    backgroundColor: '#d9dbe3',
+    overflow: 'hidden',
+  },
+  goalFill: {
+    height: '100%',
+    borderRadius: 999,
+  },
+  messageButton: {
+    borderRadius: 14,
+    paddingVertical: 14,
+    backgroundColor: '#06b34d',
+    alignItems: 'center',
+  },
+  messageButtonText: {
+    color: '#ffffff',
+    fontSize: 16,
+    lineHeight: 20,
+    fontWeight: '700',
+  },
+  emailButton: {
+    borderRadius: 14,
+    paddingVertical: 14,
+    backgroundColor: '#8b5cf6',
+    alignItems: 'center',
+  },
+  emailButtonText: {
+    color: '#ffffff',
+    fontSize: 16,
+    lineHeight: 20,
+    fontWeight: '700',
+  },
+  buttonDisabled: {
+    opacity: 0.92,
+  },
+  actionButtonRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  tipCard: {
+    borderRadius: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 16,
+    gap: 10,
+    shadowColor: '#3a1db3',
+    shadowOpacity: 0.22,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 10 },
+    elevation: 4,
+    overflow: 'hidden',
+  },
+  tipHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  tipTitle: {
+    color: '#ffffff',
+    fontSize: 16,
+    lineHeight: 22,
+    fontWeight: '800',
+  },
+  tipText: {
+    color: '#f2f4ff',
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '500',
+  },
+  createFallbackButton: {
+    borderRadius: 14,
+    backgroundColor: '#4f46e5',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 13,
+  },
+  createFallbackButtonText: {
+    color: '#ffffff',
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '700',
   },
   pageTitle: {
     fontSize: 34,
@@ -1076,5 +1720,172 @@ const styles = StyleSheet.create({
   errorText: {
     color: '#ba1a1a',
     fontWeight: '600',
+  },
+  campaignEmailModalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 20,
+  },
+  campaignEmailModalCard: {
+    width: '100%',
+    maxWidth: 420,
+    borderRadius: 18,
+    backgroundColor: '#ffffff',
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: '#e5e7eb',
+    paddingBottom: 16,
+  },
+  campaignEmailModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 18,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: '#e5e7eb',
+    backgroundColor: '#f3f4f6',
+  },
+  campaignEmailModalTitle: {
+    color: '#111827',
+    fontSize: 18,
+    lineHeight: 24,
+    fontWeight: '700',
+  },
+  campaignEmailModalSubtitle: {
+    color: '#4b5563',
+    fontSize: 14,
+    lineHeight: 20,
+    paddingHorizontal: 18,
+    paddingTop: 14,
+  },
+  campaignEmailFieldLabel: {
+    marginTop: 12,
+    marginBottom: 8,
+    color: '#374151',
+    fontWeight: '500',
+    fontSize: 16,
+    lineHeight: 20,
+    paddingHorizontal: 18,
+  },
+  campaignEmailsInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 18,
+  },
+  campaignEmailsInputFocusRing: {
+    flex: 1,
+    borderRadius: 14,
+    padding: 2,
+    borderWidth: 2,
+    borderColor: 'transparent',
+  },
+  campaignEmailsInputFocusRingActive: {
+    borderColor: '#7c3aed',
+  },
+  campaignEmailsInputField: {
+    borderWidth: 1,
+    borderColor: '#d1d5db',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 15,
+    lineHeight: 20,
+    color: '#111827',
+    backgroundColor: '#ffffff',
+  },
+  campaignEmailsAddButton: {
+    minWidth: 72,
+    borderRadius: 12,
+    backgroundColor: '#c5cad4',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: 10,
+  },
+  campaignEmailsAddButtonEnabled: {
+    backgroundColor: '#7c3aed',
+  },
+  campaignEmailsAddButtonText: {
+    color: '#ffffff',
+    fontSize: 16,
+    lineHeight: 20,
+    fontWeight: '700',
+  },
+  campaignEmailsRecipientsWrap: {
+    gap: 8,
+    paddingHorizontal: 18,
+    marginTop: 8,
+  },
+  campaignEmailsRecipientsTitle: {
+    color: '#374151',
+    fontWeight: '700',
+    fontSize: 14,
+    lineHeight: 18,
+  },
+  campaignEmailsRecipientsList: {
+    maxHeight: 140,
+  },
+  campaignEmailsRecipientItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderRadius: 10,
+    backgroundColor: '#f2ecf8',
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginBottom: 6,
+  },
+  campaignEmailsRecipientText: {
+    flex: 1,
+    color: '#374151',
+    fontSize: 14,
+    lineHeight: 18,
+  },
+  campaignEmailsRecipientRemove: {
+    color: '#9ca3af',
+    fontSize: 16,
+    lineHeight: 18,
+    fontWeight: '700',
+    paddingHorizontal: 4,
+  },
+  campaignEmailsHelpBox: {
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#d9b8f7',
+    backgroundColor: '#f6eeff',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginHorizontal: 18,
+    marginTop: 10,
+  },
+  campaignEmailsHelpText: {
+    color: '#5b2b96',
+    fontSize: 13,
+    lineHeight: 17,
+    fontWeight: '500',
+  },
+  campaignEmailsHelpBold: {
+    color: '#5b21b6',
+    fontWeight: '800',
+  },
+  campaignEmailsSendButton: {
+    borderRadius: 12,
+    backgroundColor: '#9333ea',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    marginHorizontal: 18,
+    marginTop: 14,
+  },
+  campaignEmailsSendButtonText: {
+    color: '#ffffff',
+    fontSize: 16,
+    lineHeight: 20,
+    fontWeight: '700',
   },
 });

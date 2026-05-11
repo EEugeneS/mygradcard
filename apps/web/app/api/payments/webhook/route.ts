@@ -5,6 +5,7 @@ import {
   createPaymentEventRecord,
   markPaymentFailed,
   upsertPaymentRecordFromIntent,
+  createPendingPaymentRecord,
 } from "@/lib/payment";
 
 const stripeSecretKey = process.env.STRIPE_SECRET_KEY;
@@ -45,33 +46,23 @@ export async function POST(request: NextRequest) {
       const intent = event.data.object as Stripe.PaymentIntent;
 
       switch (event.type) {
-        case "payment_intent.succeeded":
-          await upsertPaymentRecordFromIntent({
-            intent,
-            eventId: event.id,
-            eventType: event.type,
-          });
-          await createPaymentEventRecord({
-            eventId: event.id,
-            type: event.type,
-            intent,
-            status: "succeeded",
-            message: "Payment succeeded.",
-          });
+        case "payment_intent.created":
+          try {
+            await createPendingPaymentRecord(intent);
+            await createPaymentEventRecord({
+              eventId: event.id,
+              type: event.type,
+              intent,
+              status: intent.status as any,
+              message: null,
+            });
+          } catch (err) {
+            // swallow errors to avoid retry storms
+          }
           break;
-        case "payment_intent.processing":
-          await upsertPaymentRecordFromIntent({
-            intent,
-            eventId: event.id,
-            eventType: event.type,
-          });
-          await createPaymentEventRecord({
-            eventId: event.id,
-            type: event.type,
-            intent,
-            status: "processing",
-            message: "Payment is processing.",
-          });
+        case "payment_intent.succeeded":
+          await upsertPaymentRecordFromIntent({ intent, eventId: event.id, eventType: event.type });
+          await createPaymentEventRecord({ eventId: event.id, type: event.type, intent, status: intent.status as any, message: null });
           break;
         case "payment_intent.payment_failed":
         case "payment_intent.canceled":
@@ -85,6 +76,9 @@ export async function POST(request: NextRequest) {
           });
           break;
         default:
+          // upsert for other payment_intent events
+          await upsertPaymentRecordFromIntent({ intent, eventId: event.id, eventType: event.type });
+          await createPaymentEventRecord({ eventId: event.id, type: event.type, intent, status: intent.status as any, message: null });
           break;
       }
     }

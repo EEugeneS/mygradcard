@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -18,40 +18,45 @@ export function AuthLanding({
 }: Props) {
   return (
     <ThemedView style={styles.heroContainer}>
-      <ThemedText style={styles.badge}>fundraising</ThemedText>
-      <ThemedText style={styles.heroTitle}>Welcome</ThemedText>
+      <View style={styles.bgOrbTop} />
+      <View style={styles.bgOrbBottom} />
 
-      {!userPresent && (
-        <>
-          <ThemedText style={styles.heroSubtitle}>Sign in to xxx or start fundraising.</ThemedText>
+      <ThemedView style={styles.heroCard}>
+        <ThemedText style={styles.badge}>fundraising</ThemedText>
+        <ThemedText style={styles.heroTitle}>Create Your Account</ThemedText>
 
-          <Pressable style={styles.secondaryCtaButton} onPress={onOpenLoginModal}>
-            <ThemedText style={styles.secondaryCtaButtonText}>Log in</ThemedText>
-          </Pressable>
+        {!userPresent && (
+          <>
+            <ThemedText style={styles.heroSubtitle}>
+              Join us and create your first announcement campaign.
+            </ThemedText>
 
-          <ThemedView style={styles.separatorRowLanding}>
-            <ThemedView style={styles.separatorLineLanding} />
-            <ThemedText style={styles.separatorText}>or</ThemedText>
-            <ThemedView style={styles.separatorLineLanding} />
-          </ThemedView>
+            <Pressable style={styles.primaryCtaButton} onPress={onOpenSignupModal}>
+              <ThemedText style={styles.primaryCtaButtonText}>Create Account</ThemedText>
+            </Pressable>
 
-          <Pressable onPress={onOpenSignupModal}>
-            <ThemedText style={styles.createLink}>Create an account</ThemedText>
-          </Pressable>
+            <ThemedView style={styles.separatorRowLanding}>
+              <ThemedView style={styles.separatorLineLanding} />
+              <ThemedText style={styles.separatorText}>or</ThemedText>
+              <ThemedView style={styles.separatorLineLanding} />
+            </ThemedView>
 
-          <ThemedView style={styles.landingSpacer} />
+            <Pressable style={styles.secondaryCtaButton} onPress={onOpenLoginModal}>
+              <ThemedText style={styles.secondaryCtaButtonText}>Already have an account? Log in</ThemedText>
+            </Pressable>
 
-          <ThemedText style={styles.legalTextLanding}>
-            By continuing to use xxx, you agree to the xxx terms and privacy policy.
+            <ThemedText style={styles.legalTextLanding}>
+              By continuing to use xxx, you agree to the xxx terms and privacy policy.
+            </ThemedText>
+          </>
+        )}
+
+        {userPresent && (
+          <ThemedText style={styles.heroSubtitle}>
+            {firstName ? `Welcome back, ${firstName}.` : 'Welcome back.'}
           </ThemedText>
-        </>
-      )}
-
-      {userPresent && (
-        <ThemedText style={styles.heroSubtitle}>
-          {firstName ? `Welcome back, ${firstName}.` : 'Welcome back.'}
-        </ThemedText>
-      )}
+        )}
+      </ThemedView>
     </ThemedView>
   );
 }
@@ -62,55 +67,102 @@ const styles = StyleSheet.create({
     width: '100%',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 12,
+    paddingHorizontal: 16,
     paddingBottom: 24,
+    backgroundColor: '#f5f7ff',
+  },
+  bgOrbTop: {
+    position: 'absolute',
+    top: 40,
+    right: -40,
+    width: 180,
+    height: 180,
+    borderRadius: 90,
+    backgroundColor: 'rgba(99, 102, 241, 0.13)',
+  },
+  bgOrbBottom: {
+    position: 'absolute',
+    bottom: -30,
+    left: -30,
+    width: 200,
+    height: 200,
+    borderRadius: 100,
+    backgroundColor: 'rgba(79, 70, 229, 0.08)',
+  },
+  heroCard: {
+    width: '100%',
+    maxWidth: 520,
+    borderRadius: 24,
+    paddingHorizontal: 20,
+    paddingVertical: 24,
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#e5e7eb',
+    shadowColor: '#111827',
+    shadowOpacity: 0.08,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 3,
   },
   badge: {
-    color: '#1f6a42',
-    backgroundColor: '#c8f087',
+    color: '#4338ca',
+    backgroundColor: '#eef2ff',
     overflow: 'hidden',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
-    fontWeight: '700',
-    marginBottom: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 9999,
+    fontWeight: '800',
+    marginBottom: 14,
+    alignSelf: 'center',
+    textTransform: 'lowercase',
+    letterSpacing: 0.2,
   },
   heroTitle: {
     textAlign: 'center',
-    fontSize: 48,
-    lineHeight: 52,
-    fontWeight: '900',
-    color: '#191b1f',
-    marginTop: 6,
+    fontSize: 34,
+    lineHeight: 40,
+    fontWeight: '800',
+    color: '#111827',
+    marginTop: 2,
   },
   heroSubtitle: {
-    marginTop: 20,
-    color: '#6f7880',
-    fontSize: 18,
+    marginTop: 12,
+    color: '#4b5563',
+    fontSize: 15,
     textAlign: 'center',
-    lineHeight: 26,
+    lineHeight: 22,
+  },
+  primaryCtaButton: {
+    marginTop: 20,
+    borderRadius: 12,
+    paddingVertical: 13,
+    backgroundColor: '#4f46e5',
+    alignItems: 'center',
+  },
+  primaryCtaButtonText: {
+    color: '#ffffff',
+    fontWeight: '700',
+    fontSize: 16,
   },
   secondaryCtaButton: {
-    marginTop: 24,
+    marginTop: 2,
     borderWidth: 1,
-    borderColor: '#b9bfc4',
-    borderRadius: 999,
-    paddingVertical: 14,
-    width: '92%',
+    borderColor: '#4f46e5',
+    borderRadius: 12,
+    paddingVertical: 12,
     backgroundColor: '#ffffff',
     alignItems: 'center',
   },
   secondaryCtaButtonText: {
-    color: '#1d1f22',
-    fontWeight: '800',
-    fontSize: 20,
+    color: '#4f46e5',
+    fontWeight: '700',
+    fontSize: 16,
   },
   separatorRowLanding: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginTop: 24,
-    width: '92%',
+    marginVertical: 14,
   },
   separatorLineLanding: {
     flex: 1,
@@ -118,27 +170,16 @@ const styles = StyleSheet.create({
     backgroundColor: '#d8ddd6',
   },
   separatorText: {
-    color: '#6f7880',
+    color: '#9ca3af',
     fontWeight: '600',
     fontSize: 12,
   },
-  createLink: {
-    marginTop: 24,
-    fontSize: 20,
-    color: '#5d646b',
-    textDecorationLine: 'underline',
-    textAlign: 'center',
-  },
-  landingSpacer: {
-    flex: 1,
-    minHeight: 24,
-  },
   legalTextLanding: {
-    marginTop: 12,
-    color: '#6f7880',
-    fontSize: 13,
-    lineHeight: 20,
+    marginTop: 18,
+    color: '#6b7280',
+    fontSize: 12,
+    lineHeight: 18,
     textAlign: 'center',
-    width: '88%',
+    width: '94%',
   },
 });
