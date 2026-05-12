@@ -2,9 +2,6 @@
 
 import { FormEvent, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { signInWithEmailAndPassword } from 'firebase/auth';
-
-import { auth } from '@/lib/firebase';
 
 export default function AdminLoginPage() {
   const router = useRouter();
@@ -24,6 +21,11 @@ export default function AdminLoginPage() {
       if (!emailValue || !password) {
         throw new Error('Email and password are required.');
       }
+
+      const [{ signInWithEmailAndPassword }, { auth }] = await Promise.all([
+        import('firebase/auth'),
+        import('@/lib/firebase'),
+      ]);
 
       const credential = await signInWithEmailAndPassword(auth, emailValue, password);
       const idToken = await credential.user.getIdToken(true);
