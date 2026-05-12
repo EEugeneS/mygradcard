@@ -276,7 +276,11 @@ export default function ProfileScreen() {
                   </ThemedView>
                 )}
 
-                <Pressable style={styles.avatarCameraButton} onPress={() => void onPickProfilePhoto()} disabled={photoBusy}>
+                <Pressable
+                  style={styles.avatarCameraButton}
+                  onPress={() => void onPickProfilePhoto()}
+                  disabled={photoBusy}
+                  accessibilityLabel="Upload profile photo">
                   {photoBusy ? (
                     <ActivityIndicator color="#ffffff" size="small" />
                   ) : (

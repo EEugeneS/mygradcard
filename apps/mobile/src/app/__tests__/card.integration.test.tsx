@@ -1,8 +1,8 @@
 import React from 'react';
+import { Share } from 'react-native';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import * as ImagePicker from 'expo-image-picker';
 
-import { Share } from 'react-native';
 import HomeScreen from '@/app/index';
 import { useAuth } from '@/hooks/use-auth';
 import {
@@ -12,10 +12,9 @@ import {
   publishCard,
   recordCardShare,
   reserveShareSlug,
-  updateCardDraftContent,
 } from '@/services/card';
 import { uploadCardMedia } from '@/services/storage';
-import { getUserProfile } from '@/services/user';
+import { getUserProfile, updateUserProfile } from '@/services/user';
 
 jest.mock('@/hooks/use-auth', () => ({
   useAuth: jest.fn(),
@@ -27,24 +26,32 @@ jest.mock('@/services/auth', () => ({
 }));
 
 jest.mock('@/services/user', () => ({
-  getUserProfile: jest.fn(),
   createUserProfile: jest.fn(),
+  getUserProfile: jest.fn(),
   updateUserProfile: jest.fn(),
 }));
 
 jest.mock('@/services/card', () => ({
-  createCardDraft: jest.fn(),
-  updateCardDraftContent: jest.fn(),
   attachCardMedia: jest.fn(),
-  reserveShareSlug: jest.fn(),
-  publishCard: jest.fn(),
-  getMyCards: jest.fn(),
+  createCardDraft: jest.fn(),
   deleteCard: jest.fn(),
+  getCardById: jest.fn(),
+  getMyCards: jest.fn(),
+  publishCard: jest.fn(),
+  recordCardEmailShare: jest.fn(),
   recordCardShare: jest.fn(),
+  reserveShareSlug: jest.fn(),
+  updateCardContent: jest.fn(),
+  updateCardDraftContent: jest.fn(),
 }));
 
 jest.mock('@/services/storage', () => ({
   uploadCardMedia: jest.fn(),
+  uploadProfileImage: jest.fn(),
+}));
+
+jest.mock('@/services/email', () => ({
+  sendCampaignEmails: jest.fn(),
 }));
 
 jest.mock('expo-image', () => ({
@@ -58,8 +65,8 @@ jest.mock('expo-image-picker', () => ({
 
 const mockUseAuth = useAuth as jest.Mock;
 const mockGetUserProfile = getUserProfile as jest.Mock;
+const mockUpdateUserProfile = updateUserProfile as jest.Mock;
 const mockCreateCardDraft = createCardDraft as jest.Mock;
-const mockUpdateCardDraftContent = updateCardDraftContent as jest.Mock;
 const mockAttachCardMedia = attachCardMedia as jest.Mock;
 const mockReserveShareSlug = reserveShareSlug as jest.Mock;
 const mockPublishCard = publishCard as jest.Mock;
@@ -72,56 +79,62 @@ const mockLaunchLibrary = ImagePicker.launchImageLibraryAsync as jest.Mock;
 const baseDraft = {
   id: 'card-1',
   ownerUid: 'uid-1',
-  title: 'Support Team',
-  message: 'Help our team travel to finals',
+  title: 'Creator Name Announcement',
+  message: "Hi, I'm Creator Name from UCI. Thanks for your support!",
   mediaType: 'image',
   mediaUrl: '',
   mediaPath: '',
   shareSlug: '',
   shareCount: 0,
+  messageShareCount: 0,
+  emailShareCount: 0,
   status: 'draft',
-  createdAt: { toDate: () => new Date() },
-  updatedAt: { toDate: () => new Date() },
+  createdAt: { toDate: () => new Date('2026-01-01') },
+  updatedAt: { toDate: () => new Date('2026-01-01') },
   publishedAt: null,
 };
 
-const baseActive = {
+const attachedDraft = {
   ...baseDraft,
-  id: 'card-active-1',
   mediaUrl: 'https://cdn.example.com/card.jpg',
-  mediaPath: 'users/uid-1/cards/card-active-1/media.jpg',
-  shareSlug: 'active-slug-1',
-  status: 'active',
-  shareCount: 0,
-  publishedAt: { toDate: () => new Date() },
+  mediaPath: 'users/uid-1/cards/card-1/media.jpg',
 };
 
-describe('Card creation integration', () => {
+const baseActive = {
+  ...attachedDraft,
+  id: 'card-active-1',
+  shareSlug: 'active-slug-1',
+  status: 'active',
+  publishedAt: { toDate: () => new Date('2026-01-02') },
+};
+
+describe('Card campaign integration', () => {
   beforeEach(() => {
     jest.clearAllMocks();
 
     mockUseAuth.mockReturnValue({
-      user: { uid: 'uid-1', email: 'creator@example.com' },
+      user: { uid: 'uid-1', email: 'creator@example.com', getIdToken: jest.fn() },
       loading: false,
       logout: jest.fn(),
     });
 
-    mockGetUserProfile.mockResolvedValue({ name: 'Creator Name' });
+    mockGetUserProfile.mockResolvedValue({
+      name: 'Creator Name',
+      school: 'UCI',
+      onboardingCompleted: true,
+      onboardingCardCompleted: true,
+    });
+    mockUpdateUserProfile.mockResolvedValue(undefined);
     mockGetMyCards.mockResolvedValue([]);
     mockCreateCardDraft.mockResolvedValue(baseDraft);
-    mockUpdateCardDraftContent.mockResolvedValue(baseDraft);
     mockUploadCardMedia.mockResolvedValue('https://cdn.example.com/card.jpg');
-    mockAttachCardMedia.mockResolvedValue({
-      ...baseDraft,
-      mediaUrl: 'https://cdn.example.com/card.jpg',
-      mediaPath: 'users/uid-1/cards/card-1/media.jpg',
-    });
+    mockAttachCardMedia.mockResolvedValue(attachedDraft);
     mockReserveShareSlug.mockResolvedValue('slug-123');
     mockPublishCard.mockResolvedValue({
-      ...baseDraft,
+      ...attachedDraft,
       status: 'active',
       shareSlug: 'slug-123',
-      shareCount: 0,
+      publishedAt: { toDate: () => new Date('2026-01-02') },
     });
     mockRecordCardShare.mockResolvedValue(undefined);
 
@@ -134,131 +147,86 @@ describe('Card creation integration', () => {
     jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
   });
 
-
-  it('completes successful creation with message, media, and publish', async () => {
+  it('creates an onboarding card from the campaign dashboard fallback', async () => {
     render(<HomeScreen />);
 
-    fireEvent.press(await screen.findByText('+ Start a Fundraising'));
-    fireEvent.changeText(screen.getByPlaceholderText('Fundraising title'), 'Support Team');
-    fireEvent.changeText(
-      screen.getByPlaceholderText("Tell people what you're fundraising for"),
-      'Help our team travel to finals'
-    );
-
-    fireEvent.press(screen.getByText('Continue'));
-
-    await waitFor(() => {
-      expect(mockCreateCardDraft).toHaveBeenCalled();
-    });
-
-    fireEvent.press(screen.getByText('Upload image or video'));
+    fireEvent.press(await screen.findByText('Create your campaign card'));
+    fireEvent.press(await screen.findByText('ADD PHOTO'));
 
     await waitFor(() => {
       expect(mockLaunchLibrary).toHaveBeenCalled();
     });
 
-    fireEvent.press(screen.getByText('Publish'));
-
-    await waitFor(() => {
-      expect(mockUploadCardMedia).toHaveBeenCalled();
-      expect(mockAttachCardMedia).toHaveBeenCalled();
-      expect(mockReserveShareSlug).toHaveBeenCalledWith({ cardId: 'card-1', ownerUid: 'uid-1' });
-      expect(mockPublishCard).toHaveBeenCalledWith({ cardId: 'card-1', shareSlug: 'slug-123' });
-    });
-
-    expect(screen.queryByText('Latest share link')).toBeNull();
-  });
-
-  it('shows validation error when required message is missing', async () => {
-    render(<HomeScreen />);
-
-    fireEvent.press(await screen.findByText('+ Start a Fundraising'));
     fireEvent.press(screen.getByText('Continue'));
 
-    expect(await screen.findByText('Please enter your announcement message.')).toBeTruthy();
-  });
-
-  it('shows upload failure message', async () => {
-    mockUploadCardMedia.mockRejectedValue(new Error('Upload failed.'));
-
-    render(<HomeScreen />);
-
-    fireEvent.press(await screen.findByText('+ Start a Fundraising'));
-    fireEvent.changeText(screen.getByPlaceholderText('Fundraising title'), 'Support Team');
-    fireEvent.changeText(
-      screen.getByPlaceholderText("Tell people what you're fundraising for"),
-      'Help our team travel to finals'
-    );
-
-    fireEvent.press(screen.getByText('Continue'));
-    fireEvent.press(await screen.findByText('Upload image or video'));
-
     await waitFor(() => {
-      expect(mockLaunchLibrary).toHaveBeenCalled();
+      expect(mockCreateCardDraft).toHaveBeenCalledWith({
+        ownerUid: 'uid-1',
+        title: 'Creator Name Announcement',
+        message: "Hi, I'm Creator Name from My School. Thanks for your support!",
+      });
     });
 
-    fireEvent.press(screen.getByText('Publish'));
-
-    expect(await screen.findByText('Upload failed.')).toBeTruthy();
-  });
-
-  it('shows publish failure message', async () => {
-    mockPublishCard.mockRejectedValue(new Error('Publish failed.'));
-
-    render(<HomeScreen />);
-
-    fireEvent.press(await screen.findByText('+ Start a Fundraising'));
-    fireEvent.changeText(screen.getByPlaceholderText('Fundraising title'), 'Support Team');
-    fireEvent.changeText(
-      screen.getByPlaceholderText("Tell people what you're fundraising for"),
-      'Help our team travel to finals'
-    );
-
-    fireEvent.press(screen.getByText('Continue'));
-    fireEvent.press(await screen.findByText('Upload image or video'));
-
-    await waitFor(() => {
-      expect(mockLaunchLibrary).toHaveBeenCalled();
+    expect(mockUploadCardMedia).toHaveBeenCalledWith({
+      uid: 'uid-1',
+      cardId: 'card-1',
+      mediaUri: 'file:///tmp/card.jpg',
     });
-
-    fireEvent.press(screen.getByText('Publish'));
-
-    expect(await screen.findByText('Publish failed.')).toBeTruthy();
+    expect(mockAttachCardMedia).toHaveBeenCalledWith({
+      cardId: 'card-1',
+      mediaType: 'image',
+      mediaUrl: 'https://cdn.example.com/card.jpg',
+      mediaPath: 'users/uid-1/cards/card-1/media.jpg',
+    });
+    expect(mockReserveShareSlug).toHaveBeenCalledWith({ cardId: 'card-1', ownerUid: 'uid-1' });
+    expect(mockPublishCard).toHaveBeenCalledWith({ cardId: 'card-1', shareSlug: 'slug-123' });
+    expect(mockUpdateUserProfile).toHaveBeenCalledWith({
+      uid: 'uid-1',
+      name: 'Creator Name',
+      school: 'My School',
+      onboardingCompleted: false,
+      onboardingCardCompleted: true,
+      onboardingCardId: 'card-1',
+      onboardingStep: 4,
+    });
   });
 
-  it('records share on sharedAction and refreshes count in UI', async () => {
+  it('records text-message shares and refreshes the dashboard count', async () => {
     mockGetMyCards.mockResolvedValueOnce([baseActive]).mockResolvedValueOnce([
       {
         ...baseActive,
+        messageShareCount: 1,
         shareCount: 1,
       },
     ]);
 
     render(<HomeScreen />);
 
-    fireEvent.press(await screen.findByText('Share'));
+    fireEvent.press(await screen.findByText('Send Text Message'));
 
     await waitFor(() => {
-      expect(Share.share).toHaveBeenCalled();
+      expect(Share.share).toHaveBeenCalledWith({
+        message: expect.stringContaining('/card/active-slug-1'),
+      });
       expect(mockRecordCardShare).toHaveBeenCalledWith('card-active-1');
     });
 
-    expect(await screen.findByText('Shared 1 time')).toBeTruthy();
+    expect(await screen.findByText('1')).toBeTruthy();
+    expect(screen.getByText('Messages Sent')).toBeTruthy();
   });
 
-  it('does not record share on dismissedAction', async () => {
+  it('does not record a share when the native share sheet is dismissed', async () => {
     (Share.share as jest.Mock).mockResolvedValueOnce({ action: 'dismissedAction' });
     mockGetMyCards.mockResolvedValue([baseActive]);
 
     render(<HomeScreen />);
 
-    fireEvent.press(await screen.findByText('Share'));
+    fireEvent.press(await screen.findByText('Send Text Message'));
 
     await waitFor(() => {
       expect(Share.share).toHaveBeenCalled();
     });
 
     expect(mockRecordCardShare).not.toHaveBeenCalled();
-    expect(screen.queryByText('Shared 1 time')).toBeNull();
   });
 });

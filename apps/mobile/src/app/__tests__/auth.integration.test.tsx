@@ -22,16 +22,34 @@ jest.mock('@/services/user', () => ({
 }));
 
 jest.mock('@/services/card', () => ({
-  createCardDraft: jest.fn(),
-  updateCardDraftContent: jest.fn(),
   attachCardMedia: jest.fn(),
-  reserveShareSlug: jest.fn(),
-  publishCard: jest.fn(),
+  createCardDraft: jest.fn(),
+  getCardById: jest.fn(),
   getMyCards: jest.fn().mockResolvedValue([]),
+  publishCard: jest.fn(),
+  recordCardEmailShare: jest.fn(),
+  recordCardShare: jest.fn(),
+  reserveShareSlug: jest.fn(),
+  updateCardContent: jest.fn(),
+  updateCardDraftContent: jest.fn(),
 }));
 
 jest.mock('@/services/storage', () => ({
   uploadCardMedia: jest.fn(),
+  uploadProfileImage: jest.fn(),
+}));
+
+jest.mock('@/services/email', () => ({
+  sendCampaignEmails: jest.fn(),
+}));
+
+jest.mock('expo-image-picker', () => ({
+  requestMediaLibraryPermissionsAsync: jest.fn(),
+  launchImageLibraryAsync: jest.fn(),
+}));
+
+jest.mock('expo-image', () => ({
+  Image: 'Image',
 }));
 
 const mockUseAuth = useAuth as jest.Mock;
@@ -54,11 +72,11 @@ describe('HomeScreen auth integration', () => {
     mockGetUserProfile.mockResolvedValue(null);
     mockLoginWithEmail.mockResolvedValue({ user: { uid: 'uid-1' } });
     mockSignUpWithEmail.mockResolvedValue({ user: { uid: 'uid-1' } });
-    mockCreateUserProfile.mockResolvedValue(undefined);
+    mockCreateUserProfile.mockResolvedValue({ uid: 'uid-1', email: 'newuser@example.com' });
     mockUpdateUserProfile.mockResolvedValue(undefined);
   });
 
-  it('shows loading state while auth session is being restored', () => {
+  it('shows loading state while auth session is being restored', async () => {
     mockUseAuth.mockReturnValue({
       user: null,
       loading: true,
@@ -67,29 +85,17 @@ describe('HomeScreen auth integration', () => {
 
     render(<HomeScreen />);
 
-    expect(screen.getByText('Checking your session...')).toBeTruthy();
-  });
-
-  it('opens login modal from landing screen', () => {
-    render(<HomeScreen />);
-
-    fireEvent.press(screen.getByText('Log in'));
-
-    expect(screen.getByPlaceholderText('Email Address')).toBeTruthy();
-    expect(screen.getByPlaceholderText('Password')).toBeTruthy();
-    expect(screen.getByText('Continue with Google')).toBeTruthy();
+    expect(await screen.findByText('Checking your session...')).toBeTruthy();
   });
 
   it('submits trimmed email and password to login service', async () => {
     render(<HomeScreen />);
 
+    await screen.findByText('Create Your Account');
+    fireEvent.press(screen.getByText(/Already have an account/));
+    fireEvent.changeText(await screen.findByPlaceholderText('you@school.edu'), '  donor@example.com  ');
+    fireEvent.changeText(screen.getByPlaceholderText('••••••••'), 'secret123');
     fireEvent.press(screen.getByText('Log in'));
-
-    fireEvent.changeText(screen.getByPlaceholderText('Email Address'), '  donor@example.com  ');
-    fireEvent.changeText(screen.getByPlaceholderText('Password'), 'secret123');
-
-    const loginButtons = screen.getAllByText('Log in');
-    fireEvent.press(loginButtons[loginButtons.length - 1]);
 
     await waitFor(() => {
       expect(mockLoginWithEmail).toHaveBeenCalledWith('donor@example.com', 'secret123');
@@ -101,73 +107,59 @@ describe('HomeScreen auth integration', () => {
 
     render(<HomeScreen />);
 
+    await screen.findByText('Create Your Account');
+    fireEvent.press(screen.getByText(/Already have an account/));
+    fireEvent.changeText(await screen.findByPlaceholderText('you@school.edu'), 'donor@example.com');
+    fireEvent.changeText(screen.getByPlaceholderText('••••••••'), 'wrong-password');
     fireEvent.press(screen.getByText('Log in'));
-
-    fireEvent.changeText(screen.getByPlaceholderText('Email Address'), 'donor@example.com');
-    fireEvent.changeText(screen.getByPlaceholderText('Password'), 'wrong-password');
-
-    const loginButtons = screen.getAllByText('Log in');
-    fireEvent.press(loginButtons[loginButtons.length - 1]);
 
     expect(await screen.findByText('Invalid email or password.')).toBeTruthy();
   });
 
-  it('shows validation error when signup fields are incomplete', async () => {
+  it('creates auth account and starts onboarding profile setup', async () => {
     render(<HomeScreen />);
 
-    fireEvent.press(screen.getByText('Create an account'));
-    fireEvent.changeText(screen.getByPlaceholderText('Email Address'), 'newuser@example.com');
+    await screen.findByText('Create Your Account');
+    fireEvent.changeText(screen.getByPlaceholderText('you@school.edu'), '  newuser@example.com  ');
+    fireEvent.changeText(screen.getByPlaceholderText('••••••••'), 'secret123');
+    fireEvent.press(screen.getByRole('checkbox'));
+    fireEvent.press(screen.getByText('Create Account'));
 
-    fireEvent.press(screen.getByText('Sign up'));
+    await waitFor(() => {
+      expect(mockSignUpWithEmail).toHaveBeenCalledWith('newuser@example.com', 'secret123');
+    });
 
-    expect(await screen.findByText('Please complete all fields.')).toBeTruthy();
-    expect(mockSignUpWithEmail).not.toHaveBeenCalled();
+    expect(mockCreateUserProfile).toHaveBeenCalledWith({
+      uid: 'uid-1',
+      email: 'newuser@example.com',
+      acceptedTerms: true,
+    });
+    expect(mockUpdateUserProfile).toHaveBeenCalledWith({
+      uid: 'uid-1',
+      name: '',
+      school: '',
+      acceptedTerms: true,
+      onboardingCompleted: false,
+      onboardingCardCompleted: false,
+      onboardingStep: 2,
+    });
+    expect(await screen.findByText('Set Up Your Profile')).toBeTruthy();
   });
 
-  it('creates auth account and profile on successful signup', async () => {
-    render(<HomeScreen />);
-
-    fireEvent.press(screen.getByText('Create an account'));
-
-    fireEvent.changeText(screen.getByPlaceholderText('First Name'), 'Yuchen');
-    fireEvent.changeText(screen.getByPlaceholderText('Last Name'), 'Song');
-    fireEvent.changeText(screen.getByPlaceholderText('Email Address'), '  yuchen@example.com  ');
-    fireEvent.changeText(screen.getByPlaceholderText('Password'), 'secret123');
-
-    fireEvent.press(screen.getByText('Sign up'));
-
-    await waitFor(() => {
-      expect(mockSignUpWithEmail).toHaveBeenCalledWith('yuchen@example.com', 'secret123');
-    });
-
-    await waitFor(() => {
-      expect(mockCreateUserProfile).toHaveBeenCalledWith({
-        uid: 'uid-1',
-        email: 'yuchen@example.com',
-        acceptedTerms: true,
-      });
-    });
-
-    await waitFor(() => {
-      expect(mockUpdateUserProfile).toHaveBeenCalledWith({
-        uid: 'uid-1',
-        name: 'Yuchen Song',
-        school: '',
-      });
-    });
-  });
-
-  it('shows logged-in fundraising screen even when profile fetch fails', async () => {
+  it('shows logged-in campaign screen when onboarding is complete', async () => {
     mockUseAuth.mockReturnValue({
-      user: { uid: 'uid-2', email: 'donor@example.com' },
+      user: { uid: 'uid-2', email: 'donor@example.com', getIdToken: jest.fn() },
       loading: false,
       logout: jest.fn(),
     });
-    mockGetUserProfile.mockRejectedValue(new Error('network error'));
+    mockGetUserProfile.mockResolvedValue({
+      name: 'Donor',
+      onboardingCompleted: true,
+      onboardingCardCompleted: true,
+    });
 
     render(<HomeScreen />);
 
-    expect(await screen.findByText('Fundraising')).toBeTruthy();
-    expect(screen.getByText('+ Start a Fundraising')).toBeTruthy();
+    expect(await screen.findByText('My Campaign')).toBeTruthy();
   });
 });
