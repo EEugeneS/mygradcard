@@ -57,11 +57,14 @@ export const db =
     ? getFirestore(app)
     : (() => {
         try {
-          return initializeFirestore(app, {
-            // React Native can be unstable with WebChannel streams on some iOS networks.
-            experimentalAutoDetectLongPolling: true,
-            useFetchStreams: false,
-          });
+          return initializeFirestore(
+            app,
+            ({
+              // React Native can be unstable with WebChannel streams on some iOS networks.
+              experimentalAutoDetectLongPolling: true,
+              useFetchStreams: false,
+            } as any)
+          );
         } catch {
           // During Fast Refresh, Firestore may already be initialized.
           return getFirestore(app);

@@ -779,7 +779,6 @@ export default function HomeScreen() {
       if (!card.mediaUrl || !card.mediaPath) {
         Alert.alert('Media required', 'Please add media before publishing this draft.');
         onEditExistingCard(card);
-        setCardStep('media');
         return;
       }
 

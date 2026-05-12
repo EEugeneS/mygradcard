@@ -11,8 +11,6 @@ export interface UserProfile {
   onboardingCardId?: string;
   campaignMessagesSent?: number;
   campaignEmailsSent?: number;
-  payoutMethod?: string;
-  payoutAccount?: string;
   createdAt: any;
   updatedAt: any;
 }
