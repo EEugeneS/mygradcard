@@ -184,6 +184,12 @@ export default function HomeScreen() {
         setErrorMessage(null);
       } catch {
         setProfileName('');
+        if (user) {
+          // If loading the profile failed but the user exists, proceed to
+          // the main app rather than blocking onboarding. This keeps the
+          // app resilient to transient profile read errors.
+          setAuthStage(null);
+        }
       } finally {
         setProfileLoading(false);
       }
