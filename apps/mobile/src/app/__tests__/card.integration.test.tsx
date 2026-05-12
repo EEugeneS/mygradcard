@@ -1,6 +1,6 @@
 import React from 'react';
-import { Share } from 'react-native';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { Alert, Share } from 'react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import * as ImagePicker from 'expo-image-picker';
 
 import HomeScreen from '@/app/index';
@@ -10,9 +10,11 @@ import {
   createCardDraft,
   getMyCards,
   publishCard,
+  recordCardEmailShare,
   recordCardShare,
   reserveShareSlug,
 } from '@/services/card';
+import { sendCampaignEmails } from '@/services/email';
 import { uploadCardMedia } from '@/services/storage';
 import { getUserProfile, updateUserProfile } from '@/services/user';
 
@@ -71,7 +73,9 @@ const mockAttachCardMedia = attachCardMedia as jest.Mock;
 const mockReserveShareSlug = reserveShareSlug as jest.Mock;
 const mockPublishCard = publishCard as jest.Mock;
 const mockGetMyCards = getMyCards as jest.Mock;
+const mockRecordCardEmailShare = recordCardEmailShare as jest.Mock;
 const mockRecordCardShare = recordCardShare as jest.Mock;
+const mockSendCampaignEmails = sendCampaignEmails as jest.Mock;
 const mockUploadCardMedia = uploadCardMedia as jest.Mock;
 const mockRequestPermission = ImagePicker.requestMediaLibraryPermissionsAsync as jest.Mock;
 const mockLaunchLibrary = ImagePicker.launchImageLibraryAsync as jest.Mock;
@@ -137,6 +141,8 @@ describe('Card campaign integration', () => {
       publishedAt: { toDate: () => new Date('2026-01-02') },
     });
     mockRecordCardShare.mockResolvedValue(undefined);
+    mockRecordCardEmailShare.mockResolvedValue(undefined);
+    mockSendCampaignEmails.mockResolvedValue({ ok: true });
 
     mockRequestPermission.mockResolvedValue({ granted: true });
     mockLaunchLibrary.mockResolvedValue({
@@ -145,6 +151,7 @@ describe('Card campaign integration', () => {
     });
 
     jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
+    jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   });
 
   it('creates an onboarding card from the campaign dashboard fallback', async () => {
@@ -228,5 +235,70 @@ describe('Card campaign integration', () => {
     });
 
     expect(mockRecordCardShare).not.toHaveBeenCalled();
+  });
+
+  it('sends campaign emails, records email shares, and refreshes the count', async () => {
+    const getIdToken = jest.fn().mockResolvedValue('id-token-1');
+    mockUseAuth.mockReturnValue({
+      user: { uid: 'uid-1', email: 'creator@example.com', getIdToken },
+      loading: false,
+      logout: jest.fn(),
+    });
+    mockGetMyCards.mockResolvedValueOnce([baseActive]).mockResolvedValueOnce([
+      {
+        ...baseActive,
+        emailShareCount: 2,
+        shareCount: 2,
+      },
+    ]);
+
+    render(<HomeScreen />);
+
+    await screen.findByText('http://localhost:3000/card/active-slug-1');
+    fireEvent.press(await screen.findByText('Send Email'));
+    fireEvent.changeText(await screen.findByPlaceholderText('friend@email.com'), ' Friend@Example.com ');
+    fireEvent.press(screen.getByText('Add'));
+    await screen.findByText('Send to 1 People');
+    await act(async () => {
+      screen.getByTestId('campaign-email-send-button').props.onClick();
+    });
+
+    await waitFor(() => {
+      expect(mockSendCampaignEmails).toHaveBeenCalledWith({
+        cardId: 'card-active-1',
+        idToken: 'id-token-1',
+        recipients: ['friend@example.com'],
+        subject: 'Creator shared a card with you',
+        text: expect.stringContaining('/card/active-slug-1'),
+      });
+    });
+
+    expect(mockRecordCardEmailShare).toHaveBeenCalledWith('card-active-1', 1);
+    expect(await screen.findByText('2')).toBeTruthy();
+    expect(screen.getByText('Emails Sent')).toBeTruthy();
+    expect(Alert.alert).toHaveBeenCalledWith('Sent', 'Sent to 1 people.');
+  });
+
+  it('shows an alert and does not record email shares when email sending fails', async () => {
+    mockSendCampaignEmails.mockResolvedValueOnce({ ok: false, error: 'Email service unavailable.' });
+    mockGetMyCards.mockResolvedValue([baseActive]);
+
+    render(<HomeScreen />);
+
+    await screen.findByText('http://localhost:3000/card/active-slug-1');
+    fireEvent.press(await screen.findByText('Send Email'));
+    fireEvent.changeText(await screen.findByPlaceholderText('friend@email.com'), 'friend@example.com');
+    fireEvent.press(screen.getByText('Add'));
+    await screen.findByText('Send to 1 People');
+    await act(async () => {
+      screen.getByTestId('campaign-email-send-button').props.onClick();
+    });
+
+    await waitFor(() => {
+      expect(mockSendCampaignEmails).toHaveBeenCalled();
+    });
+
+    expect(Alert.alert).toHaveBeenCalledWith('Send failed', 'Email service unavailable.');
+    expect(mockRecordCardEmailShare).not.toHaveBeenCalled();
   });
 });

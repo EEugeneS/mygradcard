@@ -31,11 +31,13 @@ import {
   getCardById,
   getMyCards,
   publishCard,
+  recordCardEmailShare,
   recordCardShare,
   reserveShareSlug,
   updateCardContent,
   updateCardDraftContent,
 } from '@/services/card';
+import { sendCampaignEmails } from '@/services/email';
 import { uploadCardMedia, uploadProfileImage } from '@/services/storage';
 import { createUserProfile, getUserProfile, updateUserProfile } from '@/services/user';
 import { buildCardMediaPath } from '@/lib/card-helpers';
@@ -910,8 +912,6 @@ export default function HomeScreen() {
       const subject = `${firstName} shared a card with you`;
       const idToken = await user.getIdToken();
 
-      // eslint-disable-next-line @typescript-eslint/no-var-requires
-      const { sendCampaignEmails } = await import('@/services/email');
       const res = await sendCampaignEmails({
         cardId: onboardingCard.id,
         idToken,
@@ -925,8 +925,6 @@ export default function HomeScreen() {
         return false;
       }
 
-      // eslint-disable-next-line @typescript-eslint/no-var-requires
-      const { recordCardEmailShare } = await import('@/services/card');
       await recordCardEmailShare(onboardingCard.id, recipients.length);
 
       const updatedCard = await getCardById(onboardingCard.id);
@@ -954,9 +952,6 @@ export default function HomeScreen() {
       const subject = `${firstName} shared a card with you`;
       const idToken = await user.getIdToken();
 
-      // call backend to send email
-      // eslint-disable-next-line @typescript-eslint/no-var-requires
-      const { sendCampaignEmails } = await import('@/services/email');
       const res = await sendCampaignEmails({
         cardId: campaignCard.id,
         idToken,
@@ -970,9 +965,6 @@ export default function HomeScreen() {
         return;
       }
 
-      // record email shares
-      // eslint-disable-next-line @typescript-eslint/no-var-requires
-      const { recordCardEmailShare } = await import('@/services/card');
       await recordCardEmailShare(campaignCard.id, campaignEmailRecipients.length);
 
       await refreshCards();
@@ -1249,6 +1241,7 @@ export default function HomeScreen() {
               </View>
 
               <Pressable
+                testID="campaign-email-send-button"
                 style={[
                   styles.campaignEmailsSendButton,
                   (campaignEmailRecipients.length === 0 || shareBusy) && styles.buttonDisabled,
