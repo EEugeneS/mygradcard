@@ -1,6 +1,7 @@
 import type Stripe from "stripe";
 
 import { writeFirestoreDocument } from "@/lib/firestore-server";
+import { getAdminDb } from "@/lib/firebase-admin";
 
 export type PaymentStatus = "pending" | "processing" | "succeeded" | "failed" | "canceled";
 
@@ -168,4 +169,14 @@ export async function markPaymentFailed(intent: Stripe.PaymentIntent, eventId: s
     eventType,
     failureMessage: intent.last_payment_error?.message || intent.cancellation_reason || null,
   });
+}
+
+export async function hasProcessedPaymentEvent(eventId: string): Promise<boolean> {
+  const trimmedEventId = eventId.trim();
+  if (!trimmedEventId) {
+    return false;
+  }
+
+  const snapshot = await getAdminDb().collection(PAYMENT_EVENTS_COLLECTION).doc(trimmedEventId).get();
+  return snapshot.exists;
 }

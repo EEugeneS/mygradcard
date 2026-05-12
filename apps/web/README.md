@@ -27,6 +27,14 @@ The Stripe webhook and payment persistence routes also require server-side Fireb
 - `FIREBASE_SERVICE_ACCOUNT_CLIENT_EMAIL`
 - `FIREBASE_SERVICE_ACCOUNT_PRIVATE_KEY`
 
+Admin dashboard access is restricted to Firebase users with either a custom claim `{ admin: true }`
+or an email listed in:
+
+- `ADMIN_EMAIL_ALLOWLIST` (comma-separated)
+
+Stripe donation creation enforces a $1.00 minimum and $5,000.00 maximum per gift. The webhook route
+records Stripe event IDs and ignores duplicates before applying payment updates.
+
 ## Feature Status
 
 - Dynamic route at `app/card/[slug]/page.tsx`

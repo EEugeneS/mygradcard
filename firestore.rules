@@ -36,12 +36,16 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // Payments collection: authenticated write own, authenticated read own
+    // Payments are written by trusted server-side code. Card owners can read their own records.
     match /payments/{docId} {
-      allow write: if request.auth != null;
       allow read: if request.auth != null && 
-                     (request.auth.uid == resource.data.userId || 
-                      request.auth.uid == resource.data.ownerId);
+                     request.auth.uid == resource.data.ownerId;
+      allow write: if false;
+    }
+
+    // Stripe event ledger is server-only.
+    match /payment_events/{docId} {
+      allow read, write: if false;
     }
   }
 }

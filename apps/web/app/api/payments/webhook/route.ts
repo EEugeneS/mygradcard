@@ -3,6 +3,7 @@ import Stripe from "stripe";
 
 import {
   createPaymentEventRecord,
+  hasProcessedPaymentEvent,
   markPaymentFailed,
   upsertPaymentRecordFromIntent,
   createPendingPaymentRecord,
@@ -40,6 +41,10 @@ export async function POST(request: NextRequest) {
     } catch (error) {
       const message = error instanceof Error ? error.message : "Invalid Stripe webhook signature.";
       return NextResponse.json({ error: message }, { status: 400 });
+    }
+
+    if (await hasProcessedPaymentEvent(event.id)) {
+      return NextResponse.json({ received: true, duplicate: true });
     }
 
     if (event.type.startsWith("payment_intent.")) {
