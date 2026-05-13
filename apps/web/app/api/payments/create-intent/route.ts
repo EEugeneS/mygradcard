@@ -2,11 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import Stripe from "stripe";
 
 import { getAdminDb } from "@/lib/firebase-admin";
+import { validateDonationAmountCents } from "@/lib/payment-validation";
 
 const stripeSecretKey = process.env.STRIPE_SECRET_KEY;
 const cardsCollection = "cards";
-const MIN_DONATION_CENTS = 100;
-const MAX_DONATION_CENTS = 500000;
 
 function getStripeClient() {
   if (!stripeSecretKey) {
@@ -14,16 +13,6 @@ function getStripeClient() {
   }
 
   return new Stripe(stripeSecretKey);
-}
-
-function parseDonationAmountCents(value: number | string | undefined): number | null {
-  const raw = typeof value === "number" ? String(value) : typeof value === "string" ? value.trim() : "";
-  if (!/^\d+(\.\d{1,2})?$/.test(raw)) {
-    return null;
-  }
-
-  const [dollars, cents = ""] = raw.split(".");
-  return Number(dollars) * 100 + Number(cents.padEnd(2, "0"));
 }
 
 export async function POST(request: NextRequest) {
@@ -39,7 +28,7 @@ export async function POST(request: NextRequest) {
     const donorName = typeof body.donorName === "string" ? body.donorName.trim() : "";
     const affiliateCodeRaw = typeof body.affiliateCode === "string" ? body.affiliateCode.trim() : "";
     const affiliateCode = affiliateCodeRaw.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40);
-    const amountCents = parseDonationAmountCents(body.amount);
+    const amountValidation = validateDonationAmountCents(body.amount);
 
     if (!cardId) {
       return NextResponse.json({ error: "cardId is required." }, { status: 400 });
@@ -49,12 +38,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "donorName is required." }, { status: 400 });
     }
 
-    if (amountCents === null) {
-      return NextResponse.json({ error: "amount must be a valid USD amount with up to 2 decimals." }, { status: 400 });
+    if (!amountValidation.ok) {
+      return NextResponse.json({ error: amountValidation.error }, { status: 400 });
     }
-
-    if (amountCents < MIN_DONATION_CENTS || amountCents > MAX_DONATION_CENTS) {
-      return NextResponse.json({ error: "amount must be between $1.00 and $5,000.00." }, { status: 400 });
+    const amountCents = amountValidation.amountCents;
+    if (typeof amountCents !== "number") {
+      return NextResponse.json({ error: "amount must be a valid USD amount with up to 2 decimals." }, { status: 400 });
     }
 
     const db = getAdminDb();
