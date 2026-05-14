@@ -19,30 +19,50 @@ type SendEmailBody = {
   html?: string;
 };
 
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+};
+
+function json(data: unknown, status = 200) {
+  return NextResponse.json(data, {
+    status,
+    headers: corsHeaders,
+  });
+}
+
+export async function OPTIONS() {
+  return new NextResponse(null, {
+    status: 204,
+    headers: corsHeaders,
+  });
+}
+
 export async function POST(req: NextRequest) {
   if (!nodemailer) {
-    return NextResponse.json({ error: 'Email service not configured (missing nodemailer).' }, { status: 500 });
+    return json({ error: 'Email service not configured (missing nodemailer).' }, 500);
   }
 
   let body: SendEmailBody;
   try {
     body = await req.json();
   } catch (err) {
-    return NextResponse.json({ error: 'Invalid JSON body.' }, { status: 400 });
+    return json({ error: 'Invalid JSON body.' }, 400);
   }
 
   const { cardId, recipients, subject, text, html } = body;
   if (!cardId?.trim()) {
-    return NextResponse.json({ error: 'cardId required.' }, { status: 400 });
+    return json({ error: 'cardId required.' }, 400);
   }
 
   if (!recipients || !Array.isArray(recipients) || recipients.length === 0) {
-    return NextResponse.json({ error: 'recipients required.' }, { status: 400 });
+    return json({ error: 'recipients required.' }, 400);
   }
 
   const authHeader = req.headers.get('authorization') || req.headers.get('Authorization');
   if (!authHeader?.startsWith('Bearer ')) {
-    return NextResponse.json({ error: 'Missing Authorization token.' }, { status: 401 });
+    return json({ error: 'Missing Authorization token.' }, 401);
   }
 
   const idToken = authHeader.slice(7).trim();
@@ -52,17 +72,17 @@ export async function POST(req: NextRequest) {
     const decoded = await getAdminAuthClient().verifyIdToken(idToken);
     uid = decoded.uid;
   } catch {
-    return NextResponse.json({ error: 'Invalid auth token.' }, { status: 401 });
+    return json({ error: 'Invalid auth token.' }, 401);
   }
 
   const cardSnapshot = await getAdminDb().collection('cards').doc(cardId.trim()).get();
   if (!cardSnapshot.exists) {
-    return NextResponse.json({ error: 'Card not found.' }, { status: 404 });
+    return json({ error: 'Card not found.' }, 404);
   }
 
   const cardData = cardSnapshot.data() as { ownerUid?: string } | undefined;
   if (!cardData?.ownerUid || cardData.ownerUid !== uid) {
-    return NextResponse.json({ error: 'Not allowed to send emails for this card.' }, { status: 403 });
+    return json({ error: 'Not allowed to send emails for this card.' }, 403);
   }
 
   // Use ADMIN_EMAIL_ALLOWLIST as the sender email, with FROM_EMAIL as fallback
@@ -73,7 +93,7 @@ export async function POST(req: NextRequest) {
   const smtpPort = process.env.SMTP_PORT ? Number(process.env.SMTP_PORT) : undefined;
 
   if (!from || !smtpHost || !smtpUser || !smtpPass) {
-    return NextResponse.json({ error: 'SMTP not configured. Set ADMIN_EMAIL_ALLOWLIST (or FROM_EMAIL), SMTP_HOST, SMTP_USER, SMTP_PASS.' }, { status: 500 });
+    return json({ error: 'SMTP not configured. Set ADMIN_EMAIL_ALLOWLIST (or FROM_EMAIL), SMTP_HOST, SMTP_USER, SMTP_PASS.' }, 500);
   }
 
   const transporter = nodemailer.createTransport({
@@ -95,9 +115,9 @@ export async function POST(req: NextRequest) {
       html,
     });
 
-    return NextResponse.json({ ok: true, info });
+    return json({ ok: true, info });
   } catch (err: any) {
     console.error('send-email error', err?.message || err);
-    return NextResponse.json({ error: err?.message || 'Failed to send email.' }, { status: 500 });
+    return json({ error: err?.message || 'Failed to send email.' }, 500);
   }
 }
