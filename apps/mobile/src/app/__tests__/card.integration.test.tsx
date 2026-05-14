@@ -164,13 +164,15 @@ describe('Card campaign integration', () => {
       expect(mockLaunchLibrary).toHaveBeenCalled();
     });
 
+    fireEvent.press(screen.getByText('Choose a suggested plan'));
+    fireEvent.press(screen.getByText('I’m excited for the future and ready to start working and building my career.'));
     fireEvent.press(screen.getByText('Continue'));
 
     await waitFor(() => {
       expect(mockCreateCardDraft).toHaveBeenCalledWith({
         ownerUid: 'uid-1',
         title: 'Creator Name Announcement',
-        message: "Hi, I'm Creator Name from My School. Thanks for your support!",
+        message: 'I’m excited for the future and ready to start working and building my career.',
       });
     });
 

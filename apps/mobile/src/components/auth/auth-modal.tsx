@@ -8,7 +8,7 @@ import {
   View,
 } from 'react-native';
 import { useEffect, useState } from 'react';
-import { Image } from 'expo-image';
+import { Image, type ImageLoadEventData } from 'expo-image';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 
 import { ThemedText } from '@/components/themed-text';
@@ -16,6 +16,12 @@ import { ThemedView } from '@/components/themed-view';
 import { Fonts } from '@/constants/theme';
 
 export type AuthStage = 'signup' | 'login' | 'profile' | 'card' | 'contacts' | 'emails' | null;
+
+const PLAN_PRESETS = [
+  "Right now I’m planning to focus on work, gaining experience, and figuring out my next steps.",
+  "I’m excited for the future and ready to start working and building my career.",
+  "I’m looking forward to continuing school and learning more.",
+];
 
 function MailFieldIcon() {
   return (
@@ -127,6 +133,11 @@ export function AuthModal({
   const [emailInput, setEmailInput] = useState('');
   const [emailRecipients, setEmailRecipients] = useState<string[]>([]);
   const [emailInputFocused, setEmailInputFocused] = useState(false);
+  const [showPlanPresets, setShowPlanPresets] = useState(false);
+  const [cardPreviewImageRatio, setCardPreviewImageRatio] = useState<{
+    uri: string;
+    value: number;
+  } | null>(null);
 
   useEffect(() => {
     if (stage === 'signup') {
@@ -141,9 +152,23 @@ export function AuthModal({
     }
   }, [stage]);
 
+  const onCardPreviewImageLoad = (event: ImageLoadEventData) => {
+    const { width, height } = event.source;
+    if (width > 0 && height > 0) {
+      setCardPreviewImageRatio({
+        uri: onboardingCardImageUri,
+        value: width / height,
+      });
+    }
+  };
+
+  const cardPreviewAspectRatio =
+    cardPreviewImageRatio?.uri === onboardingCardImageUri ? cardPreviewImageRatio.value : 4 / 3;
+  const cardTemplateSubtitle = profileSchool.trim() ? `${profileSchool.trim()} Graduate` : 'Graduate';
+
   const canSubmitSignup = !!signupEmail.trim() && !!signupPassword && termsAccepted;
   const canSubmitProfile = !!profileName.trim() && !!profileSchool.trim();
-  const canSubmitCard = !!onboardingCardImageUri;
+  const canSubmitCard = !!onboardingCardImageUri && !!onboardingPlans.trim();
   const canSubmitLogin = !!loginEmail.trim() && !!loginPassword;
   const stampDots = Array.from({ length: 24 });
   const templateYear = new Date().getFullYear();
@@ -223,7 +248,7 @@ export function AuthModal({
         contentContainerStyle={styles.authPanelScroll}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}>
-        <ThemedView style={[styles.authPanel, { maxHeight: authPanelMaxHeight }]}>
+        <ThemedView style={[styles.authPanel, stage !== 'card' && { maxHeight: authPanelMaxHeight }]}>
           {stage === 'login' ? (
             <Pressable style={styles.closeButton} onPress={onClose}>
               <ThemedText style={styles.closeButtonText}>Back</ThemedText>
@@ -447,17 +472,28 @@ export function AuthModal({
               <ThemedText style={styles.authTitle}>Design Your Card</ThemedText>
               <ThemedText style={styles.authSubtitle}>Add a photo to your announcement card.</ThemedText>
 
-              <View style={styles.cardPreviewBox}>
+              <View
+                style={[
+                  styles.cardPreviewBox,
+                  onboardingCardImageUri
+                    ? { aspectRatio: cardPreviewAspectRatio }
+                    : styles.cardPreviewPlaceholderBox,
+                ]}>
                 {onboardingCardImageUri ? (
                   <>
-                    <Image source={{ uri: onboardingCardImageUri }} style={styles.cardPreviewImage} contentFit="cover" />
+                    <Image
+                      source={{ uri: onboardingCardImageUri }}
+                      style={styles.cardPreviewImage}
+                      contentFit="contain"
+                      onLoad={onCardPreviewImageLoad}
+                    />
                     <View style={styles.cardTemplateShade} pointerEvents="none" />
                     <View style={styles.cardTemplateContent} pointerEvents="none">
                       <ThemedText style={styles.cardTemplateCaption}>Class of</ThemedText>
                       <ThemedText style={styles.cardTemplateYear}>{templateYear}</ThemedText>
                       <View style={styles.cardTemplateRule} />
                       <ThemedText style={styles.cardTemplateName}>{profileName.trim() || 'XXX'}</ThemedText>
-                      <ThemedText style={styles.cardTemplateSubtitle}>{onboardingPlans.trim() || 'Graduate'}</ThemedText>
+                      <ThemedText style={styles.cardTemplateSubtitle}>{cardTemplateSubtitle}</ThemedText>
                     </View>
                     <Pressable style={styles.cardTemplateChangeButton} onPress={onPickOnboardingCardImage}>
                       <ThemedText style={styles.cardTemplateChangeText}>Change</ThemedText>
@@ -496,7 +532,34 @@ export function AuthModal({
                 <View pointerEvents="none" style={[styles.stampDot, styles.stampCornerBottomRight]} />
               </View>
 
-              <ThemedText style={styles.fieldLabel}>Your Plans (Optional)</ThemedText>
+              <ThemedText style={styles.fieldLabel}>Your Plans</ThemedText>
+              <View style={styles.planPresetWrap}>
+                <Pressable
+                  style={styles.planPresetButton}
+                  onPress={() => setShowPlanPresets((current) => !current)}>
+                  <ThemedText style={styles.planPresetButtonText}>Choose a suggested plan</ThemedText>
+                  <MaterialCommunityIcons
+                    name={showPlanPresets ? 'chevron-up' : 'chevron-down'}
+                    size={20}
+                    color="#4f46e5"
+                  />
+                </Pressable>
+                {showPlanPresets ? (
+                  <ThemedView style={styles.planPresetMenu}>
+                    {PLAN_PRESETS.map((preset) => (
+                      <Pressable
+                        key={preset}
+                        style={styles.planPresetOption}
+                        onPress={() => {
+                          setOnboardingPlans(preset);
+                          setShowPlanPresets(false);
+                        }}>
+                        <ThemedText style={styles.planPresetOptionText}>{preset}</ThemedText>
+                      </Pressable>
+                    ))}
+                  </ThemedView>
+                ) : null}
+              </View>
               <TextInput
                 value={onboardingPlans}
                 onChangeText={setOnboardingPlans}
@@ -940,6 +1003,48 @@ const styles = StyleSheet.create({
   multilineInput: {
     minHeight: 88,
   },
+  planPresetWrap: {
+    gap: 8,
+  },
+  planPresetButton: {
+    minHeight: 48,
+    borderWidth: 1,
+    borderColor: '#c7d2fe',
+    borderRadius: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    backgroundColor: '#eef2ff',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  planPresetButtonText: {
+    flex: 1,
+    color: '#4f46e5',
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: '700',
+  },
+  planPresetMenu: {
+    borderWidth: 1,
+    borderColor: '#e0e7ff',
+    borderRadius: 16,
+    overflow: 'hidden',
+    backgroundColor: '#ffffff',
+  },
+  planPresetOption: {
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+    borderBottomWidth: 1,
+    borderBottomColor: '#eef2ff',
+  },
+  planPresetOptionText: {
+    color: '#374151',
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: '500',
+  },
   passwordHintBox: {
     borderRadius: 10,
     backgroundColor: '#ebf2fb',
@@ -1060,12 +1165,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   cardPreviewBox: {
-    height: 300,
+    width: '100%',
     borderRadius: 28,
     overflow: 'hidden',
     borderWidth: 0,
     backgroundColor: '#cfcccd',
     marginBottom: 12,
+  },
+  cardPreviewPlaceholderBox: {
+    height: 300,
   },
   stampEdgeTop: {
     position: 'absolute',
