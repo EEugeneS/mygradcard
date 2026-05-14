@@ -9,6 +9,7 @@ import {
   Alert,
   Linking,
   Modal,
+  Platform,
   Pressable,
   Share,
   ScrollView,
@@ -43,6 +44,10 @@ import { createUserProfile, getUserProfile, updateUserProfile } from '@/services
 import { buildCardMediaPath } from '@/lib/card-helpers';
 import { buildShareLink, buildShareMessage } from '@/lib/share';
 import type { Card, CardMediaType } from '@/types/card';
+
+function didCompleteShare(result: Awaited<ReturnType<typeof Share.share>> | undefined): boolean {
+  return Platform.OS === 'web' || result?.action === Share.sharedAction;
+}
 
 function toMillis(value: unknown): number {
   if (!value) {
@@ -835,7 +840,7 @@ export default function HomeScreen() {
         message,
       });
 
-      if (result.action === 'sharedAction') {
+      if (didCompleteShare(result)) {
         await recordCardShare(campaignCard.id);
         await refreshCards();
       }
@@ -861,7 +866,7 @@ export default function HomeScreen() {
         message,
       });
 
-      if (result.action === 'sharedAction') {
+      if (didCompleteShare(result)) {
         await recordCardShare(onboardingCard.id);
         const updatedCard = await getCardById(onboardingCard.id);
         setOnboardingCard(updatedCard);
