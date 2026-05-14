@@ -8,7 +8,7 @@ type SendEmailParams = {
 };
 
 export async function sendCampaignEmails(params: SendEmailParams): Promise<{ ok: boolean; error?: string }> {
-  const webUrl = process.env.WEB_URL || 'http://localhost:3000';
+  const webUrl = process.env.EXPO_PUBLIC_WEB_URL || process.env.WEB_URL || 'http://localhost:3000';
   const { idToken, ...body } = params;
 
   try {

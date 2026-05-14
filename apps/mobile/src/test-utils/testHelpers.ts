@@ -1,5 +1,5 @@
 /* Centralized test helpers for mobile integration tests */
-import type { User } from '@/hooks/use-auth';
+import type { User } from 'firebase/auth';
 
 export function setAuthMock(user: User | null, loading = false) {
   const mod = jest.requireMock('@/hooks/use-auth');
