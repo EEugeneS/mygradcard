@@ -16,7 +16,6 @@ import { useRouter } from 'expo-router';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { InviteFriendsButton } from '@/components/invite-friends-button';
 import { Spacing } from '@/constants/theme';
 import { useAuth } from '@/hooks/use-auth';
 import { changePasswordWithCurrent } from '@/services/auth';
@@ -264,7 +263,7 @@ export default function ProfileScreen() {
           <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
             <View style={styles.headerRow}>
               <ThemedText style={styles.pageTitle}>Profile</ThemedText>
-              <InviteFriendsButton uid={user.uid} />
+              <MaterialCommunityIcons name="cog-outline" size={22} color="#6b7280" />
             </View>
 
             <ThemedView style={styles.profileCard}>

@@ -21,7 +21,6 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AuthModal, type AuthStage } from '@/components/auth/auth-modal';
-import { InviteFriendsButton } from '@/components/invite-friends-button';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
@@ -1168,10 +1167,7 @@ export default function HomeScreen() {
           <>
             <ScrollView contentContainerStyle={styles.screenContent} showsVerticalScrollIndicator={false}>
               <View style={styles.campaignHeader}>
-                <View style={styles.campaignHeaderTopRow}>
-                  <ThemedText style={styles.campaignTitle}>My Campaign</ThemedText>
-                  <InviteFriendsButton uid={user.uid} />
-                </View>
+                <ThemedText style={styles.campaignTitle}>My Campaign</ThemedText>
                 <ThemedText style={styles.campaignSubtitle}>Manage your graduation card and reach more people</ThemedText>
               </View>
 
@@ -1406,12 +1402,6 @@ const styles = StyleSheet.create({
   campaignHeader: {
     marginTop: Spacing.one,
     gap: 3,
-  },
-  campaignHeaderTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
   },
   campaignTitle: {
     color: '#111827',

@@ -79,5 +79,10 @@ service cloud.firestore {
     match /payment_events/{docId} {
       allow read, write: if false;
     }
+
+    // Distributor affiliate links are managed by trusted admin server-side code.
+    match /distributors/{docId} {
+      allow read, write: if false;
+    }
   }
 }

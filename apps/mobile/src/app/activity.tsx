@@ -8,7 +8,6 @@ import { useRouter } from 'expo-router';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { InviteFriendsButton } from '@/components/invite-friends-button';
 import { Spacing } from '@/constants/theme';
 import { useAuth } from '@/hooks/use-auth';
 import { getPaymentsByOwnerId } from '@/services/payment';
@@ -244,10 +243,7 @@ export default function ActivityScreen() {
         <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
           <View style={styles.headerRow}>
             <ThemedText style={styles.title}>Activity</ThemedText>
-            <View style={styles.headerActions}>
-              <InviteFriendsButton uid={user.uid} />
-              {loading ? <ActivityIndicator size="small" color="#4f46e5" /> : null}
-            </View>
+            {loading ? <ActivityIndicator size="small" color="#4f46e5" /> : null}
           </View>
           <ThemedText style={styles.subtitle}>Track your donations and manage payouts</ThemedText>
 
@@ -393,11 +389,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: Spacing.one,
     gap: 12,
-  },
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
   },
   errorText: {
     color: '#ba1a1a',
