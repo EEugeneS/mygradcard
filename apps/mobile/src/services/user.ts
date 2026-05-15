@@ -19,6 +19,9 @@ export async function createUserProfile(params: {
   email: string;
   acceptedTerms: boolean;
   name?: string;
+  referralCode?: string;
+  referredByAffiliateCode?: string;
+  referralSourceUrl?: string;
 }): Promise<UserProfile> {
   const userRef = doc(db, "users", params.uid);
 
@@ -30,6 +33,8 @@ export async function createUserProfile(params: {
     }
 
     const name = params.name?.trim() ?? "";
+    const referralCode = (params.referralCode || params.uid).trim();
+    const referredByAffiliateCode = params.referredByAffiliateCode?.trim() || "";
 
     // Create new user profile
     const newProfile = {
@@ -45,6 +50,16 @@ export async function createUserProfile(params: {
       onboardingCardId: "",
       campaignMessagesSent: 0,
       campaignEmailsSent: 0,
+      referralCode,
+      ...(referredByAffiliateCode && referredByAffiliateCode !== referralCode
+        ? {
+            referredByAffiliateCode,
+            referredAt: serverTimestamp(),
+            ...(params.referralSourceUrl?.trim()
+              ? { referralSourceUrl: params.referralSourceUrl.trim() }
+              : {}),
+          }
+        : {}),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };

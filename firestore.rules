@@ -14,6 +14,20 @@ service cloud.firestore {
       ];
     }
 
+    function protectedReferralFields() {
+      return [
+        'referralCode',
+        'referredByAffiliateCode',
+        'referredAt',
+        'referralSourceUrl'
+      ];
+    }
+
+    function validReferralFieldsOnCreate(uid) {
+      return !request.resource.data.keys().hasAny(['referralCode']) ||
+             request.resource.data.referralCode == uid;
+    }
+
     // Default: deny all
     match /{document=**} {
       allow read, write: if false;
@@ -23,9 +37,11 @@ service cloud.firestore {
     match /users/{uid} {
       allow read: if request.auth != null;
       allow create: if request.auth.uid == uid &&
-                      !request.resource.data.keys().hasAny(protectedStripePayoutFields());
+                      !request.resource.data.keys().hasAny(protectedStripePayoutFields()) &&
+                      validReferralFieldsOnCreate(uid);
       allow update: if request.auth.uid == uid &&
-                      !request.resource.data.diff(resource.data).affectedKeys().hasAny(protectedStripePayoutFields());
+                      !request.resource.data.diff(resource.data).affectedKeys().hasAny(protectedStripePayoutFields()) &&
+                      !request.resource.data.diff(resource.data).affectedKeys().hasAny(protectedReferralFields());
     }
 
     // Cards collection: owner write, authenticated read own + public read active

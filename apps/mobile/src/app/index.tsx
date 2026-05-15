@@ -21,6 +21,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AuthModal, type AuthStage } from '@/components/auth/auth-modal';
+import { InviteFriendsButton } from '@/components/invite-friends-button';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
@@ -42,6 +43,7 @@ import { sendCampaignEmails } from '@/services/email';
 import { uploadCardMedia, uploadProfileImage } from '@/services/storage';
 import { createUserProfile, getUserProfile, updateUserProfile } from '@/services/user';
 import { buildCardMediaPath } from '@/lib/card-helpers';
+import { buildReferralCode, getReferralCodeFromUrl, getReferralSourceUrl } from '@/lib/referral';
 import { buildShareEmailHtml, buildShareLink, buildShareMessage, buildShareText, buildShareTitle } from '@/lib/share';
 import type { Card, CardMediaType } from '@/types/card';
 
@@ -125,6 +127,8 @@ export default function HomeScreen() {
   const [profileSchool, setProfileSchool] = useState('');
   const [profileLoading, setProfileLoading] = useState(false);
   const [directAppEntryAfterLogin, setDirectAppEntryAfterLogin] = useState(false);
+  const [capturedReferralCode, setCapturedReferralCode] = useState('');
+  const [capturedReferralSourceUrl, setCapturedReferralSourceUrl] = useState('');
 
   const [cardTitle, setCardTitle] = useState('');
   const [cardMessage, setCardMessage] = useState('');
@@ -144,6 +148,29 @@ export default function HomeScreen() {
   const modalScrollKey = authStage ?? 'none';
 
   useEffect(() => {
+    const captureReferral = (rawUrl: string) => {
+      const referralCode = getReferralCodeFromUrl(rawUrl);
+      if (!referralCode) {
+        return;
+      }
+
+      setCapturedReferralCode(referralCode);
+      setCapturedReferralSourceUrl(getReferralSourceUrl() || rawUrl);
+    };
+
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      captureReferral(window.location.href);
+      return;
+    }
+
+    void Linking.getInitialURL().then((url) => {
+      if (url) {
+        captureReferral(url);
+      }
+    });
+  }, []);
+
+  useEffect(() => {
     const loadProfile = async () => {
       if (!user) {
         setProfileName('');
@@ -160,10 +187,17 @@ export default function HomeScreen() {
         let profile = await getUserProfile(user.uid);
 
         if (!profile && user.email) {
+          const userReferralCode = buildReferralCode(user.uid);
           profile = await createUserProfile({
             uid: user.uid,
             email: user.email,
             acceptedTerms: false,
+            ...(capturedReferralCode && capturedReferralCode !== userReferralCode
+              ? {
+                  referredByAffiliateCode: capturedReferralCode,
+                  referralSourceUrl: capturedReferralSourceUrl,
+                }
+              : {}),
           });
         }
 
@@ -231,7 +265,7 @@ export default function HomeScreen() {
     };
 
     void loadProfile();
-  }, [user, directAppEntryAfterLogin]);
+  }, [user, directAppEntryAfterLogin, capturedReferralCode, capturedReferralSourceUrl]);
 
   useEffect(() => {
     const loadMyCards = async () => {
@@ -349,10 +383,17 @@ export default function HomeScreen() {
       }
 
       const authResult = await signUpWithEmail(email, password);
+      const userReferralCode = buildReferralCode(authResult.user.uid);
       await createUserProfile({
         uid: authResult.user.uid,
         email,
         acceptedTerms: true,
+        ...(capturedReferralCode && capturedReferralCode !== userReferralCode
+          ? {
+              referredByAffiliateCode: capturedReferralCode,
+              referralSourceUrl: capturedReferralSourceUrl,
+            }
+          : {}),
       });
 
       await updateUserProfile({
@@ -1127,7 +1168,10 @@ export default function HomeScreen() {
           <>
             <ScrollView contentContainerStyle={styles.screenContent} showsVerticalScrollIndicator={false}>
               <View style={styles.campaignHeader}>
-                <ThemedText style={styles.campaignTitle}>My Campaign</ThemedText>
+                <View style={styles.campaignHeaderTopRow}>
+                  <ThemedText style={styles.campaignTitle}>My Campaign</ThemedText>
+                  <InviteFriendsButton uid={user.uid} />
+                </View>
                 <ThemedText style={styles.campaignSubtitle}>Manage your graduation card and reach more people</ThemedText>
               </View>
 
@@ -1362,6 +1406,12 @@ const styles = StyleSheet.create({
   campaignHeader: {
     marginTop: Spacing.one,
     gap: 3,
+  },
+  campaignHeaderTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
   },
   campaignTitle: {
     color: '#111827',

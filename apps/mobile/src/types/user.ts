@@ -11,6 +11,10 @@ export interface UserProfile {
   onboardingCardId?: string;
   campaignMessagesSent?: number;
   campaignEmailsSent?: number;
+  referralCode?: string;
+  referredByAffiliateCode?: string;
+  referredAt?: any;
+  referralSourceUrl?: string;
   stripeAccountId?: string;
   stripeAccountType?: string;
   stripeChargesEnabled?: boolean;

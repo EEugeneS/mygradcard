@@ -1,62 +1,142 @@
 import { getAdminDb } from '@/lib/firebase-admin';
 
+export type AdminReferredUserRow = {
+  uid: string;
+  name: string;
+  email: string;
+  raisedUsd: number;
+  signedUpAt: string;
+};
+
 export type AdminAffiliateRow = {
   affiliateCode: string;
-  paymentsCount: number;
-  succeededPaymentsCount: number;
-  generatedUsd: number;
-  uniqueCards: number;
+  affiliateUid: string;
+  affiliateName: string;
+  affiliateEmail: string;
+  referredUsersCount: number;
+  activatedUsersCount: number;
+  totalRaisedUsd: number;
+  referredUsers: AdminReferredUserRow[];
 };
+
+type UserSnapshot = {
+  uid: string;
+  email: string;
+  name: string;
+  referralCode: string;
+  referredByAffiliateCode: string;
+  createdAt: string;
+};
+
+function toIso(value: unknown): string {
+  if (!value) {
+    return '';
+  }
+
+  if (typeof value === 'string') {
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) ? new Date(parsed).toISOString() : value;
+  }
+
+  if (typeof value === 'object' && value !== null) {
+    const timestampLike = value as { toDate?: () => Date; seconds?: number };
+    if (typeof timestampLike.toDate === 'function') {
+      return timestampLike.toDate().toISOString();
+    }
+
+    if (typeof timestampLike.seconds === 'number') {
+      return new Date(timestampLike.seconds * 1000).toISOString();
+    }
+  }
+
+  return '';
+}
+
+function readString(data: Record<string, unknown>, key: string): string {
+  return typeof data[key] === 'string' ? (data[key] as string).trim() : '';
+}
 
 export async function listAffiliateReportRows(params?: { limit?: number }): Promise<AdminAffiliateRow[]> {
   const db = getAdminDb();
   const limit = Math.max(1, Math.min(200, Math.floor(params?.limit || 100)));
 
-  const snapshot = await db.collection('payments').limit(1000).get();
-  const aggregate = new Map<string, AdminAffiliateRow & { cards: Set<string> }>();
+  const [usersSnapshot, paymentsSnapshot] = await Promise.all([
+    db.collection('users').limit(2000).get(),
+    db.collection('payments').where('status', '==', 'succeeded').limit(5000).get(),
+  ]);
 
-  for (const doc of snapshot.docs) {
+  const users = usersSnapshot.docs.map((doc) => {
     const data = doc.data() as Record<string, unknown>;
-    const affiliateCodeRaw = typeof data.affiliateCode === 'string' ? data.affiliateCode : '';
-    const affiliateCode = affiliateCodeRaw.trim();
-    if (!affiliateCode) continue;
+    const uid = readString(data, 'uid') || doc.id;
+    return {
+      uid,
+      email: readString(data, 'email'),
+      name: readString(data, 'name'),
+      referralCode: readString(data, 'referralCode') || uid,
+      referredByAffiliateCode: readString(data, 'referredByAffiliateCode'),
+      createdAt: toIso(data.createdAt),
+    };
+  });
 
+  const usersByReferralCode = new Map<string, UserSnapshot>();
+  for (const user of users) {
+    usersByReferralCode.set(user.referralCode, user);
+  }
+
+  const raisedByOwnerId = new Map<string, number>();
+  for (const doc of paymentsSnapshot.docs) {
+    const data = doc.data() as Record<string, unknown>;
+    const ownerId = readString(data, 'ownerId');
+    const amount = typeof data.amount === 'number' ? data.amount : 0;
+    if (ownerId && amount > 0) {
+      raisedByOwnerId.set(ownerId, (raisedByOwnerId.get(ownerId) || 0) + amount);
+    }
+  }
+
+  const aggregate = new Map<string, AdminAffiliateRow>();
+  for (const referredUser of users) {
+    if (!referredUser.referredByAffiliateCode) {
+      continue;
+    }
+
+    const affiliate = usersByReferralCode.get(referredUser.referredByAffiliateCode);
     const row =
-      aggregate.get(affiliateCode) || {
-        affiliateCode,
-        paymentsCount: 0,
-        succeededPaymentsCount: 0,
-        generatedUsd: 0,
-        uniqueCards: 0,
-        cards: new Set<string>(),
+      aggregate.get(referredUser.referredByAffiliateCode) || {
+        affiliateCode: referredUser.referredByAffiliateCode,
+        affiliateUid: affiliate?.uid || '',
+        affiliateName: affiliate?.name || 'Unknown affiliate',
+        affiliateEmail: affiliate?.email || '',
+        referredUsersCount: 0,
+        activatedUsersCount: 0,
+        totalRaisedUsd: 0,
+        referredUsers: [],
       };
 
-    row.paymentsCount += 1;
+    const raisedUsd = raisedByOwnerId.get(referredUser.uid) || 0;
+    row.referredUsersCount += 1;
+    row.activatedUsersCount += raisedUsd > 0 ? 1 : 0;
+    row.totalRaisedUsd += raisedUsd;
+    row.referredUsers.push({
+      uid: referredUser.uid,
+      name: referredUser.name || 'Unnamed user',
+      email: referredUser.email,
+      raisedUsd,
+      signedUpAt: referredUser.createdAt,
+    });
 
-    const status = typeof data.status === 'string' ? data.status : '';
-    const amount = typeof data.amount === 'number' ? data.amount : 0;
-    const cardId = typeof data.cardId === 'string' ? data.cardId : '';
-
-    if (status === 'succeeded') {
-      row.succeededPaymentsCount += 1;
-      row.generatedUsd += amount;
-    }
-
-    if (cardId) {
-      row.cards.add(cardId);
-    }
-
-    aggregate.set(affiliateCode, row);
+    aggregate.set(referredUser.referredByAffiliateCode, row);
   }
 
   return Array.from(aggregate.values())
     .map((row) => ({
-      affiliateCode: row.affiliateCode,
-      paymentsCount: row.paymentsCount,
-      succeededPaymentsCount: row.succeededPaymentsCount,
-      generatedUsd: row.generatedUsd,
-      uniqueCards: row.cards.size,
+      ...row,
+      referredUsers: row.referredUsers.sort((a, b) => b.raisedUsd - a.raisedUsd),
     }))
-    .sort((a, b) => b.generatedUsd - a.generatedUsd)
+    .sort((a, b) => {
+      if (b.totalRaisedUsd !== a.totalRaisedUsd) {
+        return b.totalRaisedUsd - a.totalRaisedUsd;
+      }
+      return b.referredUsersCount - a.referredUsersCount;
+    })
     .slice(0, limit);
 }
