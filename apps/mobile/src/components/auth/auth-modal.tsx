@@ -24,10 +24,11 @@ const PLAN_PRESETS = [
   "I’m looking forward to continuing school and learning more.",
 ];
 
-type TermsSection = {
+type LegalSection = {
   title: string;
   paragraphs: string[];
   bullets?: string[];
+  afterBullets?: string[];
 };
 
 const TERMS_INTRO = [
@@ -35,7 +36,7 @@ const TERMS_INTRO = [
   'Welcome to My Grad Card (“Company,” “we,” “our,” or “us”). By accessing or using our platform, website, applications, or services (collectively, the “Service”), you agree to these Terms of Service (“Terms”).',
 ];
 
-const TERMS_SECTIONS: TermsSection[] = [
+const TERMS_SECTIONS: LegalSection[] = [
   {
     title: '1. Eligibility',
     paragraphs: [
@@ -128,6 +129,102 @@ const TERMS_SECTIONS: TermsSection[] = [
   {
     title: '13. Contact',
     paragraphs: ['For questions regarding these Terms, contact:\nteam@mygradcard.com'],
+  },
+];
+
+const PRIVACY_INTRO = [
+  'Effective Date: May 13, 2026',
+  'My Grad Card (“Company,” “we,” “our,” or “us”) respects your privacy. This Privacy Policy explains how we collect, use, and protect information when you use our platform and services.',
+];
+
+const PRIVACY_SECTIONS: LegalSection[] = [
+  {
+    title: '1. Information We Collect',
+    paragraphs: [
+      'We may collect:',
+    ],
+    bullets: [
+      'Name',
+      'Email address',
+      'Payment-related information',
+      'Uploaded photos, videos, and content',
+      'Device and browser information',
+      'Usage analytics and interaction data',
+    ],
+    afterBullets: [
+      'Payment information may be processed by third-party providers such as Stripe. We do not directly store full payment card information on our servers.',
+    ],
+  },
+  {
+    title: '2. How We Use Information',
+    paragraphs: ['We use information to:'],
+    bullets: [
+      'Operate and improve the platform',
+      'Process payments and payouts',
+      'Provide customer support',
+      'Prevent fraud and abuse',
+      'Analyze platform usage and performance',
+      'Communicate with users',
+    ],
+  },
+  {
+    title: '3. Sharing of Information',
+    paragraphs: ['We may share information with:'],
+    bullets: [
+      'Payment processors such as Stripe',
+      'Cloud hosting and infrastructure providers',
+      'Analytics and security providers',
+      'Law enforcement when required by law',
+    ],
+    afterBullets: ['We do not sell personal information to third parties.'],
+  },
+  {
+    title: '4. User Content',
+    paragraphs: [
+      'Content uploaded by users may be visible to others depending on platform functionality and privacy settings.',
+    ],
+  },
+  {
+    title: '5. Cookies and Analytics',
+    paragraphs: [
+      'We may use cookies, analytics tools, and similar technologies to improve user experience and understand platform activity.',
+    ],
+  },
+  {
+    title: '6. Data Security',
+    paragraphs: [
+      'We use reasonable administrative, technical, and organizational safeguards to protect user information. However, no system can be guaranteed completely secure.',
+    ],
+  },
+  {
+    title: '7. Data Retention',
+    paragraphs: [
+      'We may retain information for operational, legal, security, and compliance purposes.',
+    ],
+  },
+  {
+    title: '8. Your Rights',
+    paragraphs: ['Depending on your jurisdiction, you may have rights to:'],
+    bullets: [
+      'Access your data',
+      'Request correction or deletion',
+      'Opt out of certain communications',
+    ],
+    afterBullets: ['Requests may be submitted to:\nteam@mygradcard.com'],
+  },
+  {
+    title: "9. Children's Privacy",
+    paragraphs: ['The Service is not intended for children under 13.'],
+  },
+  {
+    title: '10. Changes to This Privacy Policy',
+    paragraphs: [
+      'We may update this Privacy Policy from time to time. Continued use of the Service after updates constitutes acceptance of the revised policy.',
+    ],
+  },
+  {
+    title: '11. Contact',
+    paragraphs: ['For privacy-related questions, contact:\nteam@mygradcard.com'],
   },
 ];
 
@@ -243,6 +340,7 @@ export function AuthModal({
   const [emailInputFocused, setEmailInputFocused] = useState(false);
   const [showPlanPresets, setShowPlanPresets] = useState(false);
   const [termsModalVisible, setTermsModalVisible] = useState(false);
+  const [privacyModalVisible, setPrivacyModalVisible] = useState(false);
   const [cardPreviewImageRatio, setCardPreviewImageRatio] = useState<{
     uri: string;
     value: number;
@@ -342,6 +440,70 @@ export function AuthModal({
       </View>
     );
   };
+
+  const renderLegalModal = (params: {
+    visible: boolean;
+    title: string;
+    intro: string[];
+    sections: LegalSection[];
+    onClose: () => void;
+  }) => (
+    <Modal
+      animationType="fade"
+      transparent
+      visible={params.visible}
+      onRequestClose={params.onClose}
+    >
+      <View style={styles.termsModalOverlay}>
+        <ThemedView style={styles.termsModalCard}>
+          <View style={styles.termsModalHeader}>
+            <ThemedText style={styles.termsModalTitle}>{params.title}</ThemedText>
+            <Pressable
+              style={styles.termsModalCloseButton}
+              onPress={params.onClose}
+              accessibilityRole="button"
+              accessibilityLabel={`Close ${params.title}`}
+            >
+              <MaterialCommunityIcons name="close" size={20} color="#4b5563" />
+            </Pressable>
+          </View>
+          <ScrollView style={styles.termsModalScroll} contentContainerStyle={styles.termsModalContent}>
+            {params.intro.map((paragraph) => (
+              <ThemedText key={paragraph} style={styles.termsModalIntroText}>
+                {paragraph}
+              </ThemedText>
+            ))}
+
+            {params.sections.map((section) => (
+              <View key={section.title} style={styles.termsSection}>
+                <ThemedText style={styles.termsSectionTitle}>{section.title}</ThemedText>
+                {section.paragraphs.map((paragraph) => (
+                  <ThemedText key={paragraph} style={styles.termsModalText}>
+                    {paragraph}
+                  </ThemedText>
+                ))}
+                {section.bullets ? (
+                  <View style={styles.termsBulletList}>
+                    {section.bullets.map((bullet) => (
+                      <View key={bullet} style={styles.termsBulletRow}>
+                        <ThemedText style={styles.termsBulletDot}>•</ThemedText>
+                        <ThemedText style={styles.termsBulletText}>{bullet}</ThemedText>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
+                {section.afterBullets?.map((paragraph) => (
+                  <ThemedText key={paragraph} style={styles.termsModalText}>
+                    {paragraph}
+                  </ThemedText>
+                ))}
+              </View>
+            ))}
+          </ScrollView>
+        </ThemedView>
+      </View>
+    </Modal>
+  );
 
   if (stage === null) {
     return null;
@@ -484,9 +646,13 @@ export function AuthModal({
                   {termsAccepted ? <ThemedText style={styles.checkboxMark}>✓</ThemedText> : null}
                 </Pressable>
                 <View style={styles.legalTextRow}>
-                  <ThemedText style={styles.legalText}>I agree to the </ThemedText>
+                  <ThemedText style={styles.legalText}>I understand and agree to the </ThemedText>
                   <Pressable onPress={() => setTermsModalVisible(true)} hitSlop={6}>
                     <ThemedText style={styles.legalLink}>Terms of Service</ThemedText>
+                  </Pressable>
+                  <ThemedText style={styles.legalText}> and </ThemedText>
+                  <Pressable onPress={() => setPrivacyModalVisible(true)} hitSlop={6}>
+                    <ThemedText style={styles.legalLink}>Privacy Policy</ThemedText>
                   </Pressable>
                 </View>
               </View>
@@ -838,56 +1004,21 @@ export function AuthModal({
         </ThemedView>
       </ScrollView>
 
-      <Modal
-        animationType="fade"
-        transparent
-        visible={termsModalVisible}
-        onRequestClose={() => setTermsModalVisible(false)}
-      >
-        <View style={styles.termsModalOverlay}>
-          <ThemedView style={styles.termsModalCard}>
-            <View style={styles.termsModalHeader}>
-              <ThemedText style={styles.termsModalTitle}>Terms of Service</ThemedText>
-              <Pressable
-                style={styles.termsModalCloseButton}
-                onPress={() => setTermsModalVisible(false)}
-                accessibilityRole="button"
-                accessibilityLabel="Close Terms of Service"
-              >
-                <MaterialCommunityIcons name="close" size={20} color="#4b5563" />
-              </Pressable>
-            </View>
-            <ScrollView style={styles.termsModalScroll} contentContainerStyle={styles.termsModalContent}>
-              {TERMS_INTRO.map((paragraph) => (
-                <ThemedText key={paragraph} style={styles.termsModalIntroText}>
-                  {paragraph}
-                </ThemedText>
-              ))}
+      {renderLegalModal({
+        visible: termsModalVisible,
+        title: 'Terms of Service',
+        intro: TERMS_INTRO,
+        sections: TERMS_SECTIONS,
+        onClose: () => setTermsModalVisible(false),
+      })}
 
-              {TERMS_SECTIONS.map((section) => (
-                <View key={section.title} style={styles.termsSection}>
-                  <ThemedText style={styles.termsSectionTitle}>{section.title}</ThemedText>
-                  {section.paragraphs.map((paragraph) => (
-                    <ThemedText key={paragraph} style={styles.termsModalText}>
-                      {paragraph}
-                    </ThemedText>
-                  ))}
-                  {section.bullets ? (
-                    <View style={styles.termsBulletList}>
-                      {section.bullets.map((bullet) => (
-                        <View key={bullet} style={styles.termsBulletRow}>
-                          <ThemedText style={styles.termsBulletDot}>•</ThemedText>
-                          <ThemedText style={styles.termsBulletText}>{bullet}</ThemedText>
-                        </View>
-                      ))}
-                    </View>
-                  ) : null}
-                </View>
-              ))}
-            </ScrollView>
-          </ThemedView>
-        </View>
-      </Modal>
+      {renderLegalModal({
+        visible: privacyModalVisible,
+        title: 'Privacy Policy',
+        intro: PRIVACY_INTRO,
+        sections: PRIVACY_SECTIONS,
+        onClose: () => setPrivacyModalVisible(false),
+      })}
     </ThemedView>
   );
 }
