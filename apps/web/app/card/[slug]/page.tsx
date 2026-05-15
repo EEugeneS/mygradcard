@@ -3,6 +3,8 @@
 import { useMemo, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 
+import { shareGraduationCard } from "@/lib/share-card";
+
 import PublicCardShell from "./public-card-shell";
 
 function formatUsd(amount: number): string {
@@ -66,21 +68,25 @@ export default function CardPage() {
     return /\bgraduate\b/i.test(trimmed) ? trimmed : `${trimmed} Graduate`;
   }
 
-  async function onCopyShare(cardTitle: string) {
+  async function onShareCard(card: { ownerName: string; ownerSchool: string }) {
     const baseUrl = typeof window !== "undefined" ? window.location.origin : "";
     const query = affiliateCode ? `?aff=${encodeURIComponent(affiliateCode)}` : "";
     const link = `${baseUrl}/card/${encodeURIComponent(slug)}${query}`;
-    const text = `Help me celebrate ${cardTitle || "this graduation"}! ${link}`;
 
     try {
-      if (!navigator?.clipboard) {
-        throw new Error("Clipboard unavailable");
-      }
+      const result = await shareGraduationCard({
+        link,
+        ownerName: card.ownerName,
+        ownerSchool: card.ownerSchool,
+      });
 
-      await navigator.clipboard.writeText(text);
-      setShareFeedback("Copied link + message");
+      if (result === "shared") {
+        setShareFeedback("Share sheet opened");
+      } else if (result === "copied") {
+        setShareFeedback("Copied message + link");
+      }
     } catch {
-      setShareFeedback("Copy failed. Please copy from browser address bar.");
+      setShareFeedback("Share failed. Please copy from browser address bar.");
     }
   }
 
@@ -336,7 +342,7 @@ export default function CardPage() {
 
               <button
                 type="button"
-                onClick={() => onCopyShare(card.title)}
+                onClick={() => onShareCard(card)}
                 className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#b018f5] to-[#e60071] px-5 py-3 text-[14px] font-extrabold text-white shadow-[0_12px_24px_rgba(230,0,113,0.18)] transition hover:brightness-105 sm:text-[16px]"
               >
                 <ShareIcon />

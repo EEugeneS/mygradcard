@@ -42,7 +42,7 @@ import { sendCampaignEmails } from '@/services/email';
 import { uploadCardMedia, uploadProfileImage } from '@/services/storage';
 import { createUserProfile, getUserProfile, updateUserProfile } from '@/services/user';
 import { buildCardMediaPath } from '@/lib/card-helpers';
-import { buildShareLink, buildShareMessage, buildShareText, buildShareTitle } from '@/lib/share';
+import { buildShareEmailHtml, buildShareLink, buildShareMessage, buildShareText, buildShareTitle } from '@/lib/share';
 import type { Card, CardMediaType } from '@/types/card';
 
 function didCompleteShare(result: Awaited<ReturnType<typeof Share.share>> | undefined): boolean {
@@ -957,6 +957,10 @@ export default function HomeScreen() {
         name: onboardingName || profileName,
         school: onboardingSchool || profileSchool,
       });
+      const html = buildShareEmailHtml(buildShareLink(onboardingCard.shareSlug), {
+        name: onboardingName || profileName,
+        school: onboardingSchool || profileSchool,
+      });
       const subject = `${firstName} shared a card with you`;
       const idToken = await user.getIdToken();
 
@@ -966,6 +970,7 @@ export default function HomeScreen() {
         recipients,
         subject,
         text: message,
+        html,
       });
 
       if (!res.ok) {
@@ -1000,6 +1005,10 @@ export default function HomeScreen() {
         name: profileName,
         school: profileSchool,
       });
+      const html = buildShareEmailHtml(campaignLink, {
+        name: profileName,
+        school: profileSchool,
+      });
       const subject = `${firstName} shared a card with you`;
       const idToken = await user.getIdToken();
 
@@ -1009,6 +1018,7 @@ export default function HomeScreen() {
         recipients: campaignEmailRecipients,
         subject,
         text: message,
+        html,
       });
 
       if (!res.ok) {

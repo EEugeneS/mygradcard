@@ -215,7 +215,9 @@ describe('Card campaign integration', () => {
 
     await waitFor(() => {
       expect(Share.share).toHaveBeenCalledWith({
-        message: expect.stringContaining('/card/active-slug-1'),
+        title: "Creator Name's graduation card",
+        message: expect.stringContaining("Hey! I'm graduating from UCI!"),
+        url: expect.stringContaining('/card/active-slug-1'),
       });
       expect(mockRecordCardShare).toHaveBeenCalledWith('card-active-1');
     });
@@ -272,6 +274,7 @@ describe('Card campaign integration', () => {
         recipients: ['friend@example.com'],
         subject: 'Creator shared a card with you',
         text: expect.stringContaining('/card/active-slug-1'),
+        html: expect.stringContaining('/card/active-slug-1'),
       });
     });
 

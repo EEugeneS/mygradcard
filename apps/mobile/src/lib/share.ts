@@ -51,6 +51,25 @@ export function buildShareMessage(
   return `${text}\n\n${link}`;
 }
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function buildShareEmailHtml(
+  shareLink: string,
+  params: { name?: string; school?: string } = {}
+): string {
+  const text = escapeHtml(buildShareText(params));
+  const link = escapeHtml(shareLink.trim());
+
+  return `<p>${text}</p><p><a href="${link}">${link}</a></p>`;
+}
+
 export function buildShareText(params: { name?: string; school?: string } = {}): string {
   const school = params.school?.trim() || 'my school';
 
