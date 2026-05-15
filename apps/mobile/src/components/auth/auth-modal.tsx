@@ -1,5 +1,6 @@
 import {
   ActivityIndicator,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -21,6 +22,113 @@ const PLAN_PRESETS = [
   "Right now I’m planning to focus on work, gaining experience, and figuring out my next steps.",
   "I’m excited for the future and ready to start working and building my career.",
   "I’m looking forward to continuing school and learning more.",
+];
+
+type TermsSection = {
+  title: string;
+  paragraphs: string[];
+  bullets?: string[];
+};
+
+const TERMS_INTRO = [
+  'Effective Date: May 13, 2026',
+  'Welcome to My Grad Card (“Company,” “we,” “our,” or “us”). By accessing or using our platform, website, applications, or services (collectively, the “Service”), you agree to these Terms of Service (“Terms”).',
+];
+
+const TERMS_SECTIONS: TermsSection[] = [
+  {
+    title: '1. Eligibility',
+    paragraphs: [
+      'You must be at least 18 years old or have permission from a parent or legal guardian to use the Service.',
+    ],
+  },
+  {
+    title: '2. User Accounts',
+    paragraphs: [
+      'Users may create accounts to access certain features of the Service. You are responsible for maintaining the security of your account and all activity that occurs under it.',
+      'We reserve the right to suspend or terminate accounts that violate these Terms.',
+    ],
+  },
+  {
+    title: '3. Platform Purpose',
+    paragraphs: [
+      'The Service allows users to create opportunities, campaigns, pages, or other fundraising and sharing experiences through the platform.',
+    ],
+  },
+  {
+    title: '4. Payments and Fee Structure',
+    paragraphs: [
+      'The Company uses Stripe to process payments and payouts.',
+      'By using the Service, you understand and agree that:',
+    ],
+    bullets: [
+      'Users creating opportunities or campaigns will receive 70% of eligible funds collected through the platform.',
+      'The Company retains 30% of eligible funds collected through the platform for operating the Service, platform development, processing costs, support, marketing, fraud prevention, and related business purposes.',
+      'Additional payment processing fees charged by Stripe or other providers may apply.',
+      'Payout timing may vary depending on payment processing, verification, fraud review, or account status.',
+      'The Company reserves the right to withhold or delay payouts when fraud, abuse, chargebacks, or violations of these Terms are suspected.',
+      'Fees may be updated in the future with notice provided through the platform or by email.',
+    ],
+  },
+  {
+    title: '5. Prohibited Conduct',
+    paragraphs: ['You agree not to:'],
+    bullets: [
+      'Use the platform for unlawful purposes',
+      'Upload fraudulent, misleading, abusive, or harmful content',
+      'Attempt to interfere with the operation or security of the Service',
+      'Impersonate another person or organization',
+      'Use the Service for scams, money laundering, or unauthorized fundraising',
+    ],
+  },
+  {
+    title: '6. User Content',
+    paragraphs: [
+      'Users retain ownership of the content they upload, including photos, videos, text, and other materials.',
+      'By uploading content, you grant the Company a non-exclusive license to host, display, reproduce, and distribute that content solely for operating and promoting the Service.',
+    ],
+  },
+  {
+    title: '7. Intellectual Property',
+    paragraphs: [
+      'The platform, branding, software, design, and related materials are owned by the Company and protected by applicable intellectual property laws.',
+    ],
+  },
+  {
+    title: '8. Third-Party Services',
+    paragraphs: [
+      'The Service may rely on third-party providers including Stripe and cloud hosting providers. We are not responsible for outages, errors, or actions caused by third-party services.',
+    ],
+  },
+  {
+    title: '9. Disclaimer of Warranties',
+    paragraphs: [
+      'The Service is provided “as is” and “as available” without warranties of any kind.',
+      'We do not guarantee uninterrupted service, successful fundraising outcomes, or error-free operation.',
+    ],
+  },
+  {
+    title: '10. Limitation of Liability',
+    paragraphs: [
+      'To the maximum extent permitted by law, the Company shall not be liable for indirect, incidental, special, consequential, or punitive damages arising from use of the Service.',
+    ],
+  },
+  {
+    title: '11. Termination',
+    paragraphs: [
+      'We may suspend or terminate access to the Service at any time for violations of these Terms or suspected abuse of the platform.',
+    ],
+  },
+  {
+    title: '12. Changes to These Terms',
+    paragraphs: [
+      'We may update these Terms from time to time. Continued use of the Service after updates constitutes acceptance of the revised Terms.',
+    ],
+  },
+  {
+    title: '13. Contact',
+    paragraphs: ['For questions regarding these Terms, contact:\nteam@mygradcard.com'],
+  },
 ];
 
 function MailFieldIcon() {
@@ -134,6 +242,7 @@ export function AuthModal({
   const [emailRecipients, setEmailRecipients] = useState<string[]>([]);
   const [emailInputFocused, setEmailInputFocused] = useState(false);
   const [showPlanPresets, setShowPlanPresets] = useState(false);
+  const [termsModalVisible, setTermsModalVisible] = useState(false);
   const [cardPreviewImageRatio, setCardPreviewImageRatio] = useState<{
     uri: string;
     value: number;
@@ -374,15 +483,12 @@ export function AuthModal({
                 >
                   {termsAccepted ? <ThemedText style={styles.checkboxMark}>✓</ThemedText> : null}
                 </Pressable>
-                <ThemedText
-                  style={styles.legalText}
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.72}
-                >
-                  I agree to the <ThemedText style={styles.legalLink}>Terms of Service</ThemedText> and{' '}
-                  <ThemedText style={styles.legalLink}>Privacy Policy</ThemedText>
-                </ThemedText>
+                <View style={styles.legalTextRow}>
+                  <ThemedText style={styles.legalText}>I agree to the </ThemedText>
+                  <Pressable onPress={() => setTermsModalVisible(true)} hitSlop={6}>
+                    <ThemedText style={styles.legalLink}>Terms of Service</ThemedText>
+                  </Pressable>
+                </View>
               </View>
 
               <Pressable
@@ -731,6 +837,57 @@ export function AuthModal({
           {errorMessage && <ThemedText style={styles.errorText}>{errorMessage}</ThemedText>}
         </ThemedView>
       </ScrollView>
+
+      <Modal
+        animationType="fade"
+        transparent
+        visible={termsModalVisible}
+        onRequestClose={() => setTermsModalVisible(false)}
+      >
+        <View style={styles.termsModalOverlay}>
+          <ThemedView style={styles.termsModalCard}>
+            <View style={styles.termsModalHeader}>
+              <ThemedText style={styles.termsModalTitle}>Terms of Service</ThemedText>
+              <Pressable
+                style={styles.termsModalCloseButton}
+                onPress={() => setTermsModalVisible(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Close Terms of Service"
+              >
+                <MaterialCommunityIcons name="close" size={20} color="#4b5563" />
+              </Pressable>
+            </View>
+            <ScrollView style={styles.termsModalScroll} contentContainerStyle={styles.termsModalContent}>
+              {TERMS_INTRO.map((paragraph) => (
+                <ThemedText key={paragraph} style={styles.termsModalIntroText}>
+                  {paragraph}
+                </ThemedText>
+              ))}
+
+              {TERMS_SECTIONS.map((section) => (
+                <View key={section.title} style={styles.termsSection}>
+                  <ThemedText style={styles.termsSectionTitle}>{section.title}</ThemedText>
+                  {section.paragraphs.map((paragraph) => (
+                    <ThemedText key={paragraph} style={styles.termsModalText}>
+                      {paragraph}
+                    </ThemedText>
+                  ))}
+                  {section.bullets ? (
+                    <View style={styles.termsBulletList}>
+                      {section.bullets.map((bullet) => (
+                        <View key={bullet} style={styles.termsBulletRow}>
+                          <ThemedText style={styles.termsBulletDot}>•</ThemedText>
+                          <ThemedText style={styles.termsBulletText}>{bullet}</ThemedText>
+                        </View>
+                      ))}
+                    </View>
+                  ) : null}
+                </View>
+              ))}
+            </ScrollView>
+          </ThemedView>
+        </View>
+      </Modal>
     </ThemedView>
   );
 }
@@ -1073,16 +1230,22 @@ const styles = StyleSheet.create({
     lineHeight: 22,
   },
   legalText: {
-    flex: 1,
     color: '#374151',
     fontSize: 12,
-    lineHeight: 14,
-    flexShrink: 1,
+    lineHeight: 18,
+  },
+  legalTextRow: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
   },
   legalLink: {
     color: '#4f46e5',
     fontWeight: '500',
-    fontSize: 14,
+    fontSize: 12,
+    lineHeight: 18,
+    textDecorationLine: 'underline',
   },
   termsRow: {
     marginTop: 2,
@@ -1110,6 +1273,99 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '900',
     lineHeight: 10,
+  },
+  termsModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(17, 24, 39, 0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 18,
+  },
+  termsModalCard: {
+    width: '100%',
+    maxWidth: 560,
+    maxHeight: '82%',
+    borderRadius: 18,
+    backgroundColor: '#ffffff',
+    overflow: 'hidden',
+  },
+  termsModalHeader: {
+    minHeight: 58,
+    paddingHorizontal: 18,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: '#e5e7eb',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  termsModalTitle: {
+    color: '#111827',
+    fontSize: 18,
+    lineHeight: 24,
+    fontWeight: '800',
+  },
+  termsModalCloseButton: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#f3f4f6',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  termsModalScroll: {
+    flexGrow: 0,
+  },
+  termsModalContent: {
+    paddingHorizontal: 22,
+    paddingTop: 18,
+    paddingBottom: 26,
+  },
+  termsModalIntroText: {
+    color: '#111827',
+    fontSize: 14,
+    lineHeight: 21,
+    marginBottom: 18,
+  },
+  termsSection: {
+    marginTop: 14,
+  },
+  termsSectionTitle: {
+    color: '#111827',
+    fontSize: 15,
+    lineHeight: 15,
+    fontWeight: '900',
+    marginBottom: 15,
+  },
+  termsModalText: {
+    color: '#111827',
+    fontSize: 14,
+    lineHeight: 21,
+    marginBottom: 14,
+  },
+  termsBulletList: {
+    marginTop: 2,
+    marginBottom: 8,
+    paddingLeft: 18,
+    gap: 6,
+  },
+  termsBulletRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+  },
+  termsBulletDot: {
+    color: '#111827',
+    fontSize: 18,
+    lineHeight: 21,
+    fontWeight: '800',
+  },
+  termsBulletText: {
+    flex: 1,
+    color: '#111827',
+    fontSize: 14,
+    lineHeight: 21,
   },
   signupBottomLink: {
     color: '#6b7280',

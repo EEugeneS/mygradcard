@@ -42,11 +42,35 @@ import { sendCampaignEmails } from '@/services/email';
 import { uploadCardMedia, uploadProfileImage } from '@/services/storage';
 import { createUserProfile, getUserProfile, updateUserProfile } from '@/services/user';
 import { buildCardMediaPath } from '@/lib/card-helpers';
-import { buildShareLink, buildShareMessage } from '@/lib/share';
+import { buildShareLink, buildShareMessage, buildShareText, buildShareTitle } from '@/lib/share';
 import type { Card, CardMediaType } from '@/types/card';
 
 function didCompleteShare(result: Awaited<ReturnType<typeof Share.share>> | undefined): boolean {
   return Platform.OS === 'web' || result?.action === Share.sharedAction;
+}
+
+function buildShareContent(shareLink: string, params: { name?: string; school?: string } = {}) {
+  const message = buildShareMessage(shareLink, params);
+  const text = buildShareText(params);
+  const title = buildShareTitle(params);
+
+  if (Platform.OS === 'web') {
+    return {
+      title,
+      message: text,
+      url: shareLink,
+    };
+  }
+
+  if (Platform.OS === 'ios') {
+    return {
+      title,
+      message: text,
+      url: shareLink,
+    };
+  }
+
+  return { message };
 }
 
 function toMillis(value: unknown): number {
@@ -98,6 +122,7 @@ export default function HomeScreen() {
   const [loginPassword, setLoginPassword] = useState('');
 
   const [profileName, setProfileName] = useState('');
+  const [profileSchool, setProfileSchool] = useState('');
   const [profileLoading, setProfileLoading] = useState(false);
   const [directAppEntryAfterLogin, setDirectAppEntryAfterLogin] = useState(false);
 
@@ -122,6 +147,7 @@ export default function HomeScreen() {
     const loadProfile = async () => {
       if (!user) {
         setProfileName('');
+        setProfileSchool('');
         setOnboardingCard(null);
         setDirectAppEntryAfterLogin(false);
         setProfileLoading(false);
@@ -141,7 +167,8 @@ export default function HomeScreen() {
           });
         }
 
-    setProfileName(profile?.name ?? '');
+        setProfileName(profile?.name ?? '');
+        setProfileSchool(profile?.school ?? '');
 
         if (profile?.onboardingCardId) {
           try {
@@ -191,6 +218,7 @@ export default function HomeScreen() {
         setErrorMessage(null);
       } catch {
         setProfileName('');
+        setProfileSchool('');
         if (user) {
           // If loading the profile failed but the user exists, proceed to
           // the main app rather than blocking onboarding. This keeps the
@@ -388,6 +416,7 @@ export default function HomeScreen() {
       });
 
       setProfileName(updated.name || name);
+      setProfileSchool(updated.school || school);
       setOnboardingProfilePhotoUri(updated.photoUrl || photoUrl || onboardingProfilePhotoUri);
       setAuthStage('card');
     } catch (error) {
@@ -530,6 +559,8 @@ export default function HomeScreen() {
       });
 
       setOnboardingCard(onboardingCardRecord);
+      setProfileName(name);
+      setProfileSchool(school);
       setOnboardingCardImageUri(onboardingCardRecord.mediaUrl || onboardingCardImageUri);
       setAuthStage('contacts');
       await refreshCards();
@@ -813,8 +844,13 @@ export default function HomeScreen() {
       return;
     }
 
-    await Clipboard.setStringAsync(campaignLink);
-    Alert.alert('Copied', 'Your card link has been copied.');
+    await Clipboard.setStringAsync(
+      buildShareMessage(campaignLink, {
+        name: profileName,
+        school: profileSchool,
+      })
+    );
+    Alert.alert('Copied', 'Your card message has been copied.');
   };
 
   const onPreviewCampaign = async () => {
@@ -835,10 +871,12 @@ export default function HomeScreen() {
       setShareBusy(true);
       setCardError(null);
 
-      const message = buildShareMessage(campaignLink);
-      const result = await Share.share({
-        message,
-      });
+      const result = await Share.share(
+        buildShareContent(campaignLink, {
+          name: profileName,
+          school: profileSchool,
+        })
+      );
 
       if (didCompleteShare(result)) {
         await recordCardShare(campaignCard.id);
@@ -861,10 +899,12 @@ export default function HomeScreen() {
       setShareBusy(true);
       setErrorMessage(null);
 
-      const message = buildShareMessage(buildShareLink(onboardingCard.shareSlug));
-      const result = await Share.share({
-        message,
-      });
+      const result = await Share.share(
+        buildShareContent(buildShareLink(onboardingCard.shareSlug), {
+          name: onboardingName || profileName,
+          school: onboardingSchool || profileSchool,
+        })
+      );
 
       if (didCompleteShare(result)) {
         await recordCardShare(onboardingCard.id);
@@ -913,7 +953,10 @@ export default function HomeScreen() {
       setBusy(true);
       setErrorMessage(null);
 
-      const message = buildShareMessage(buildShareLink(onboardingCard.shareSlug));
+      const message = buildShareMessage(buildShareLink(onboardingCard.shareSlug), {
+        name: onboardingName || profileName,
+        school: onboardingSchool || profileSchool,
+      });
       const subject = `${firstName} shared a card with you`;
       const idToken = await user.getIdToken();
 
@@ -953,7 +996,10 @@ export default function HomeScreen() {
     try {
       setShareBusy(true);
 
-      const message = buildShareMessage(campaignLink);
+      const message = buildShareMessage(campaignLink, {
+        name: profileName,
+        school: profileSchool,
+      });
       const subject = `${firstName} shared a card with you`;
       const idToken = await user.getIdToken();
 

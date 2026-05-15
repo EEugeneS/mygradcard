@@ -72,8 +72,9 @@ service firebase.storage {
     }
 
     // User profile images: owner write
-    match /users/{uid}/profile.jpg {
-      allow write: if request.auth.uid == uid && 
+    match /users/{uid}/{filename} {
+      allow write: if request.auth.uid == uid &&
+                      filename.matches('profile(-[0-9]+)?\\.(jpg|jpeg|png|webp)') &&
                       request.resource.contentType.matches('image/.*');
       allow read: if true;
     }
@@ -90,7 +91,7 @@ service firebase.storage {
 
 ### Rule Explanation
 
-**users/{uid}/profile.jpg**:
+**users/{uid}/profile.jpg** and **users/{uid}/profile-{timestamp}.{jpg|jpeg|png|webp}**:
 - Only uid can write their own profile photo (image mime type).
 - Anyone can read (for public display later).
 

@@ -41,7 +41,23 @@ export function buildShareLink(slug: string): string {
   return `${baseUrl}/card/${encodeURIComponent(slug)}`;
 }
 
-export function buildShareMessage(shareLink: string): string {
+export function buildShareMessage(
+  shareLink: string,
+  params: { name?: string; school?: string } = {}
+): string {
   const link = shareLink.trim();
-  return `Hi! I am fundraising and would really appreciate your support.\n\n${link}`;
+  const text = buildShareText(params);
+
+  return `${text}\n\n${link}`;
+}
+
+export function buildShareText(params: { name?: string; school?: string } = {}): string {
+  const school = params.school?.trim() || 'my school';
+
+  return `Hey! I'm graduating from ${school}! Take a look at my graduation card here and help me celebrate graduation. Please help by sharing this link too. Thank you so much for your support all these years!`;
+}
+
+export function buildShareTitle(params: { name?: string } = {}): string {
+  const name = params.name?.trim();
+  return name ? `${name}'s graduation card` : 'Graduation card';
 }
