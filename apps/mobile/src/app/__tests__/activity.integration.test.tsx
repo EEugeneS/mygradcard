@@ -4,11 +4,20 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react-nativ
 import ActivityScreen from '@/app/activity';
 import { useAuth } from '@/hooks/use-auth';
 import { getPaymentsByOwnerId } from '@/services/payment';
+import { getStripePayoutStatus, startStripePayoutOnboarding } from '@/services/payout';
 import { createUserProfile, getUserProfile } from '@/services/user';
 import type { PaymentRecord } from '@/types/payment';
 
+jest.mock('expo-linking', () => ({
+  createURL: jest.fn(() => 'mygradcard://activity'),
+}));
+
 jest.mock('expo-router', () => ({
   useRouter: () => ({ push: jest.fn() }),
+}));
+
+jest.mock('expo-web-browser', () => ({
+  openBrowserAsync: jest.fn().mockResolvedValue({ type: 'dismiss' }),
 }));
 
 jest.mock('@/hooks/use-auth', () => ({
@@ -19,6 +28,11 @@ jest.mock('@/services/payment', () => ({
   getPaymentsByOwnerId: jest.fn(),
 }));
 
+jest.mock('@/services/payout', () => ({
+  getStripePayoutStatus: jest.fn(),
+  startStripePayoutOnboarding: jest.fn(),
+}));
+
 jest.mock('@/services/user', () => ({
   createUserProfile: jest.fn(),
   getUserProfile: jest.fn(),
@@ -26,6 +40,8 @@ jest.mock('@/services/user', () => ({
 
 const mockUseAuth = useAuth as jest.Mock;
 const mockGetPaymentsByOwnerId = getPaymentsByOwnerId as jest.Mock;
+const mockGetStripePayoutStatus = getStripePayoutStatus as jest.Mock;
+const mockStartStripePayoutOnboarding = startStripePayoutOnboarding as jest.Mock;
 const mockGetUserProfile = getUserProfile as jest.Mock;
 const mockCreateUserProfile = createUserProfile as jest.Mock;
 
@@ -54,7 +70,7 @@ describe('ActivityScreen integration', () => {
     jest.clearAllMocks();
 
     mockUseAuth.mockReturnValue({
-      user: { uid: 'uid-1', email: 'creator@example.com' },
+      user: { uid: 'uid-1', email: 'creator@example.com', getIdToken: jest.fn().mockResolvedValue('id-token-1') },
     });
     mockGetUserProfile.mockResolvedValue({
       uid: 'uid-1',
@@ -66,6 +82,20 @@ describe('ActivityScreen integration', () => {
       email: 'creator@example.com',
     });
     mockGetPaymentsByOwnerId.mockResolvedValue([]);
+    mockGetStripePayoutStatus.mockResolvedValue({
+      connected: true,
+      stripeAccountId: 'acct_1',
+      payoutsEnabled: true,
+      chargesEnabled: true,
+      detailsSubmitted: true,
+      requirementsCurrentlyDue: [],
+      requirementsEventuallyDue: [],
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    });
+    mockStartStripePayoutOnboarding.mockResolvedValue({
+      url: 'https://connect.stripe.com/setup/s/acct_1',
+      stripeAccountId: 'acct_1',
+    });
   });
 
   it('asks signed-out users to sign in first', () => {
@@ -146,5 +176,22 @@ describe('ActivityScreen integration', () => {
 
     expect(await screen.findByText('Failed to load payments.')).toBeTruthy();
     expect(screen.getByText('Recent Donations')).toBeTruthy();
+  });
+
+  it('starts Stripe payout onboarding from the payout details card', async () => {
+    const WebBrowser = require('expo-web-browser');
+
+    render(<ActivityScreen />);
+
+    fireEvent.press(await screen.findByText('Set Up Payouts with Stripe'));
+
+    await waitFor(() => {
+      expect(mockStartStripePayoutOnboarding).toHaveBeenCalledWith({
+        idToken: 'id-token-1',
+        returnUrl: 'mygradcard://activity',
+        refreshUrl: 'mygradcard://activity',
+      });
+      expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith('https://connect.stripe.com/setup/s/acct_1');
+    });
   });
 });

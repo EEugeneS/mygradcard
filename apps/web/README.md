@@ -35,6 +35,11 @@ or an email listed in:
 Stripe donation creation enforces a $1.00 minimum and $5,000.00 maximum per gift. The webhook route
 records Stripe event IDs and ignores duplicates before applying payment updates.
 
+Stripe Connect payout onboarding uses the same `STRIPE_SECRET_KEY`. The mobile Activity screen calls:
+
+- `POST /api/payouts/connect-account` to create or reuse a connected Express account and return a hosted onboarding link.
+- `GET /api/payouts/status` to refresh `charges_enabled`, `payouts_enabled`, and requirements state into `users/{uid}`.
+
 ## Feature Status
 
 - Dynamic route at `app/card/[slug]/page.tsx`

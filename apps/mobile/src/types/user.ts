@@ -11,6 +11,14 @@ export interface UserProfile {
   onboardingCardId?: string;
   campaignMessagesSent?: number;
   campaignEmailsSent?: number;
+  stripeAccountId?: string;
+  stripeAccountType?: string;
+  stripeChargesEnabled?: boolean;
+  stripePayoutsEnabled?: boolean;
+  stripeDetailsSubmitted?: boolean;
+  stripeRequirementsCurrentlyDue?: string[];
+  stripeRequirementsEventuallyDue?: string[];
+  stripeAccountUpdatedAt?: string;
   createdAt: any;
   updatedAt: any;
 }

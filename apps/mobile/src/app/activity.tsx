@@ -1,6 +1,8 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import * as Linking from 'expo-linking';
+import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 
@@ -9,11 +11,26 @@ import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
 import { useAuth } from '@/hooks/use-auth';
 import { getPaymentsByOwnerId } from '@/services/payment';
+import { getStripePayoutStatus, startStripePayoutOnboarding } from '@/services/payout';
 import { createUserProfile, getUserProfile } from '@/services/user';
+import type { PayoutStatusResponse } from '@/services/payout';
 import type { PaymentRecord } from '@/types/payment';
 import type { UserProfile } from '@/types/user';
 
 const DONATIONS_PAGE_SIZE = 12;
+
+function mergePayoutStatus(profile: UserProfile, status: PayoutStatusResponse): UserProfile {
+  return {
+    ...profile,
+    stripeAccountId: status.stripeAccountId || profile.stripeAccountId || '',
+    stripeChargesEnabled: status.chargesEnabled,
+    stripePayoutsEnabled: status.payoutsEnabled,
+    stripeDetailsSubmitted: status.detailsSubmitted,
+    stripeRequirementsCurrentlyDue: status.requirementsCurrentlyDue,
+    stripeRequirementsEventuallyDue: status.requirementsEventuallyDue,
+    stripeAccountUpdatedAt: status.updatedAt || profile.stripeAccountUpdatedAt,
+  };
+}
 
 function formatUsd(amount: number): string {
   return new Intl.NumberFormat('en-US', {
@@ -59,6 +76,34 @@ export default function ActivityScreen() {
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [visibleDonationsCount, setVisibleDonationsCount] = useState(DONATIONS_PAGE_SIZE);
+  const [payoutBusy, setPayoutBusy] = useState(false);
+
+  const applyPayoutStatus = (status: PayoutStatusResponse) => {
+    setUserProfile((prev) => (prev ? mergePayoutStatus(prev, status) : prev));
+  };
+
+  const refreshPayoutStatus = async (options: { quiet?: boolean } = {}) => {
+    if (!user) {
+      return;
+    }
+
+    try {
+      if (!options.quiet) {
+        setPayoutBusy(true);
+      }
+      const idToken = await user.getIdToken();
+      const status = await getStripePayoutStatus(idToken);
+      applyPayoutStatus(status);
+    } catch (error) {
+      if (!options.quiet) {
+        setErrorMessage(error instanceof Error ? error.message : 'Failed to refresh payout status.');
+      }
+    } finally {
+      if (!options.quiet) {
+        setPayoutBusy(false);
+      }
+    }
+  };
 
   const loadActivityData = async () => {
     if (!user) {
@@ -84,6 +129,16 @@ export default function ActivityScreen() {
           email: user.email,
           acceptedTerms: false,
         });
+      }
+
+      if (resolvedProfile?.stripeAccountId) {
+        try {
+          const idToken = await user.getIdToken();
+          const payoutStatus = await getStripePayoutStatus(idToken);
+          resolvedProfile = mergePayoutStatus(resolvedProfile, payoutStatus);
+        } catch {
+          // Keep the locally stored payout state if Stripe status refresh fails.
+        }
       }
 
       setPayments(paymentRecords);
@@ -125,6 +180,44 @@ export default function ActivityScreen() {
   const onLoadMoreDonations = () => {
     setVisibleDonationsCount((prev) => Math.min(prev + DONATIONS_PAGE_SIZE, successfulPayments.length));
   };
+
+  const onStartPayoutSetup = async () => {
+    if (!user) {
+      return;
+    }
+
+    try {
+      setPayoutBusy(true);
+      setErrorMessage(null);
+      const idToken = await user.getIdToken();
+      const returnUrl =
+        Platform.OS === 'web' && typeof window !== 'undefined'
+          ? window.location.href
+          : Linking.createURL('/activity');
+      const { url } = await startStripePayoutOnboarding({
+        idToken,
+        returnUrl,
+        refreshUrl: returnUrl,
+      });
+
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        window.location.assign(url);
+        return;
+      }
+
+      await WebBrowser.openBrowserAsync(url);
+      await refreshPayoutStatus({ quiet: true });
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'Failed to start Stripe payout setup.');
+    } finally {
+      setPayoutBusy(false);
+    }
+  };
+
+  const payoutEnabled = !!userProfile?.stripePayoutsEnabled && !!userProfile?.stripeDetailsSubmitted;
+  const payoutStarted = !!userProfile?.stripeAccountId;
+  const payoutNeedsInfo = payoutStarted && !payoutEnabled;
+  const payoutRequirementCount = userProfile?.stripeRequirementsCurrentlyDue?.length ?? 0;
 
   if (!user) {
     return (
@@ -175,18 +268,49 @@ export default function ActivityScreen() {
                 <MaterialCommunityIcons name="credit-card-outline" size={17} color="#5a4fff" />
                 <ThemedText style={styles.sectionTitle}>Payout Details</ThemedText>
               </View>
-              <ThemedText style={styles.editLink}>Edit</ThemedText>
+              {payoutStarted ? (
+                <Pressable onPress={() => void refreshPayoutStatus()} disabled={payoutBusy}>
+                  <ThemedText style={styles.editLink}>Refresh</ThemedText>
+                </Pressable>
+              ) : null}
             </View>
 
             <ThemedText style={styles.payoutHelpText}>
-              Add the account where you want to receive payouts later.
+              Stripe securely collects your bank, tax, and identity details. We never store bank information.
             </ThemedText>
 
-            <View style={styles.payoutInfoBox}>
+            <View
+              style={[
+                styles.payoutInfoBox,
+                payoutEnabled ? styles.payoutInfoBoxEnabled : payoutNeedsInfo ? styles.payoutInfoBoxPending : null,
+              ]}
+            >
               <ThemedText style={styles.payoutInfoText}>
-                No payout method configured yet
+                {payoutEnabled
+                  ? 'Payouts enabled'
+                  : payoutNeedsInfo
+                    ? payoutRequirementCount > 0
+                      ? `Stripe needs ${payoutRequirementCount} more item${payoutRequirementCount === 1 ? '' : 's'}`
+                      : 'Stripe setup in progress'
+                    : 'No payout method configured yet'}
               </ThemedText>
             </View>
+
+            {!payoutEnabled ? (
+              <Pressable
+                style={[styles.payoutButton, payoutBusy && styles.payoutButtonDisabled]}
+                onPress={onStartPayoutSetup}
+                disabled={payoutBusy}
+              >
+                {payoutBusy ? (
+                  <ActivityIndicator color="#ffffff" />
+                ) : (
+                  <ThemedText style={styles.payoutButtonText}>
+                    {payoutStarted ? 'Continue Stripe Setup' : 'Set Up Payouts with Stripe'}
+                  </ThemedText>
+                )}
+              </Pressable>
+            ) : null}
           </ThemedView>
 
           <ThemedView style={styles.sectionCard}>
@@ -348,10 +472,34 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 12,
   },
+  payoutInfoBoxEnabled: {
+    backgroundColor: '#dcfce7',
+  },
+  payoutInfoBoxPending: {
+    backgroundColor: '#fef3c7',
+  },
   payoutInfoText: {
     color: '#4b5563',
     fontSize: 15,
     lineHeight: 20,
+  },
+  payoutButton: {
+    minHeight: 48,
+    borderRadius: 14,
+    backgroundColor: '#4f46e5',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
+  payoutButtonDisabled: {
+    backgroundColor: '#9ca3af',
+  },
+  payoutButtonText: {
+    color: '#ffffff',
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '800',
   },
   donationsList: {
     gap: 8,
