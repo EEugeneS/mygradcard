@@ -14,7 +14,7 @@ export default async function AdminOverviewPage() {
     <section className="space-y-4">
       <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
         <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-700">Phase 1</p>
-        <h2 className="mt-2 text-2xl font-semibold text-stone-900">Platform overview</h2>
+        <h2 className="mt-2 text-2xl font-semibold !text-black">Platform overview</h2>
         <p className="mt-2 text-sm text-stone-600">
           Core admin metrics are live. Phase 2 will add searchable lists for users, cards, and payments.
         </p>

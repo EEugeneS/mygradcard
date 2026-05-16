@@ -75,6 +75,31 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Payout profiles: card owners can maintain their own manual payout details.
+    match /payoutProfiles/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null &&
+                            request.auth.uid == uid &&
+                            request.resource.data.keys().hasOnly([
+                              'uid',
+                              'name',
+                              'routingNumber',
+                              'accountNumber',
+                              'createdAt',
+                              'updatedAt'
+                            ]) &&
+                            request.resource.data.uid == uid &&
+                            request.resource.data.name is string &&
+                            request.resource.data.routingNumber is string &&
+                            request.resource.data.accountNumber is string;
+      allow delete: if false;
+    }
+
+    // Manual payout records are written by trusted admin server-side code.
+    match /payoutRecords/{docId} {
+      allow read, write: if false;
+    }
+
     // Stripe event ledger is server-only.
     match /payment_events/{docId} {
       allow read, write: if false;

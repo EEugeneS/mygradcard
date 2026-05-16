@@ -36,6 +36,9 @@ export default async function AdminProtectedLayout({
             <Link href="/admin/payments" className="rounded-full border border-stone-300 px-4 py-2 text-sm font-medium text-stone-700 hover:bg-stone-100">
               Payments
             </Link>
+            <Link href="/admin/payouts" className="rounded-full border border-stone-300 px-4 py-2 text-sm font-medium text-stone-700 hover:bg-stone-100">
+              Payouts
+            </Link>
             <Link href="/admin/affiliates" className="rounded-full border border-stone-300 px-4 py-2 text-sm font-medium text-stone-700 hover:bg-stone-100">
               Affiliates
             </Link>

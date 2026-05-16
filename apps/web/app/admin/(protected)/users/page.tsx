@@ -65,7 +65,7 @@ export default function AdminUsersPage() {
     <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h2 className="text-xl font-semibold text-stone-900">Users</h2>
+          <h2 className="text-xl font-semibold !text-black">Users</h2>
           <p className="mt-1 text-sm text-stone-600">Search by uid, email, or name.</p>
         </div>
         <label className="block w-full sm:max-w-sm">

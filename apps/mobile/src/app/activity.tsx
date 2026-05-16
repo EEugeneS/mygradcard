@@ -1,8 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import * as Linking from 'expo-linking';
-import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 
@@ -11,26 +9,12 @@ import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
 import { useAuth } from '@/hooks/use-auth';
 import { getPaymentsByOwnerId } from '@/services/payment';
-import { getStripePayoutStatus, startStripePayoutOnboarding } from '@/services/payout';
+import { getPayoutProfile, savePayoutProfile } from '@/services/payout-profile';
 import { createUserProfile, getUserProfile } from '@/services/user';
-import type { PayoutStatusResponse } from '@/services/payout';
 import type { PaymentRecord } from '@/types/payment';
-import type { UserProfile } from '@/types/user';
+import type { PayoutProfile, UserProfile } from '@/types/user';
 
 const DONATIONS_PAGE_SIZE = 12;
-
-function mergePayoutStatus(profile: UserProfile, status: PayoutStatusResponse): UserProfile {
-  return {
-    ...profile,
-    stripeAccountId: status.stripeAccountId || profile.stripeAccountId || '',
-    stripeChargesEnabled: status.chargesEnabled,
-    stripePayoutsEnabled: status.payoutsEnabled,
-    stripeDetailsSubmitted: status.detailsSubmitted,
-    stripeRequirementsCurrentlyDue: status.requirementsCurrentlyDue,
-    stripeRequirementsEventuallyDue: status.requirementsEventuallyDue,
-    stripeAccountUpdatedAt: status.updatedAt || profile.stripeAccountUpdatedAt,
-  };
-}
 
 function formatUsd(amount: number): string {
   return new Intl.NumberFormat('en-US', {
@@ -75,35 +59,12 @@ export default function ActivityScreen() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
+  const [payoutProfile, setPayoutProfile] = useState<PayoutProfile | null>(null);
   const [visibleDonationsCount, setVisibleDonationsCount] = useState(DONATIONS_PAGE_SIZE);
   const [payoutBusy, setPayoutBusy] = useState(false);
-
-  const applyPayoutStatus = (status: PayoutStatusResponse) => {
-    setUserProfile((prev) => (prev ? mergePayoutStatus(prev, status) : prev));
-  };
-
-  const refreshPayoutStatus = async (options: { quiet?: boolean } = {}) => {
-    if (!user) {
-      return;
-    }
-
-    try {
-      if (!options.quiet) {
-        setPayoutBusy(true);
-      }
-      const idToken = await user.getIdToken();
-      const status = await getStripePayoutStatus(idToken);
-      applyPayoutStatus(status);
-    } catch (error) {
-      if (!options.quiet) {
-        setErrorMessage(error instanceof Error ? error.message : 'Failed to refresh payout status.');
-      }
-    } finally {
-      if (!options.quiet) {
-        setPayoutBusy(false);
-      }
-    }
-  };
+  const [payoutName, setPayoutName] = useState('');
+  const [routingNumber, setRoutingNumber] = useState('');
+  const [accountNumber, setAccountNumber] = useState('');
 
   const loadActivityData = async () => {
     if (!user) {
@@ -116,9 +77,10 @@ export default function ActivityScreen() {
       setLoading(true);
       setErrorMessage(null);
 
-      const [paymentRecords, profile] = await Promise.all([
+      const [paymentRecords, profile, loadedPayoutProfile] = await Promise.all([
         getPaymentsByOwnerId(user.uid),
         getUserProfile(user.uid),
+        getPayoutProfile(user.uid),
       ]);
 
       let resolvedProfile = profile;
@@ -131,18 +93,13 @@ export default function ActivityScreen() {
         });
       }
 
-      if (resolvedProfile?.stripeAccountId) {
-        try {
-          const idToken = await user.getIdToken();
-          const payoutStatus = await getStripePayoutStatus(idToken);
-          resolvedProfile = mergePayoutStatus(resolvedProfile, payoutStatus);
-        } catch {
-          // Keep the locally stored payout state if Stripe status refresh fails.
-        }
-      }
-
       setPayments(paymentRecords);
       setUserProfile(resolvedProfile);
+      const payout = loadedPayoutProfile || null;
+      setPayoutProfile(payout);
+      setPayoutName(payout?.name || resolvedProfile?.name || '');
+      setRoutingNumber(payout?.routingNumber || '');
+      setAccountNumber(payout?.accountNumber || '');
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'Failed to load activity metrics.');
     } finally {
@@ -181,43 +138,34 @@ export default function ActivityScreen() {
     setVisibleDonationsCount((prev) => Math.min(prev + DONATIONS_PAGE_SIZE, successfulPayments.length));
   };
 
-  const onStartPayoutSetup = async () => {
+  const onSavePayoutDetails = async () => {
     if (!user) {
+      return;
+    }
+
+    if (!payoutName.trim() || !routingNumber.trim() || !accountNumber.trim()) {
+      Alert.alert('Missing payout details', 'Please enter your name, routing number, and account number.');
       return;
     }
 
     try {
       setPayoutBusy(true);
       setErrorMessage(null);
-      const idToken = await user.getIdToken();
-      const returnUrl =
-        Platform.OS === 'web' && typeof window !== 'undefined'
-          ? window.location.href
-          : Linking.createURL('/activity');
-      const { url } = await startStripePayoutOnboarding({
-        idToken,
-        returnUrl,
-        refreshUrl: returnUrl,
+      const saved = await savePayoutProfile({
+        uid: user.uid,
+        name: payoutName,
+        routingNumber,
+        accountNumber,
       });
-
-      if (Platform.OS === 'web' && typeof window !== 'undefined') {
-        window.location.assign(url);
-        return;
-      }
-
-      await WebBrowser.openBrowserAsync(url);
-      await refreshPayoutStatus({ quiet: true });
+      setPayoutProfile(saved);
+      Alert.alert('Payout details saved', 'Your payout information has been updated.');
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : 'Failed to start Stripe payout setup.');
+      setErrorMessage(error instanceof Error ? error.message : 'Failed to save payout details.');
     } finally {
       setPayoutBusy(false);
     }
   };
-
-  const payoutEnabled = !!userProfile?.stripePayoutsEnabled && !!userProfile?.stripeDetailsSubmitted;
-  const payoutStarted = !!userProfile?.stripeAccountId;
-  const payoutNeedsInfo = payoutStarted && !payoutEnabled;
-  const payoutRequirementCount = userProfile?.stripeRequirementsCurrentlyDue?.length ?? 0;
+  const payoutDetailsSaved = !!payoutProfile?.name && !!payoutProfile?.routingNumber && !!payoutProfile?.accountNumber;
 
   if (!user) {
     return (
@@ -268,49 +216,65 @@ export default function ActivityScreen() {
                 <MaterialCommunityIcons name="credit-card-outline" size={17} color="#5a4fff" />
                 <ThemedText style={styles.sectionTitle}>Payout Details</ThemedText>
               </View>
-              {payoutStarted ? (
-                <Pressable onPress={() => void refreshPayoutStatus()} disabled={payoutBusy}>
-                  <ThemedText style={styles.editLink}>Refresh</ThemedText>
-                </Pressable>
-              ) : null}
             </View>
 
             <ThemedText style={styles.payoutHelpText}>
-              Stripe securely collects your bank, tax, and identity details. We never store bank information.
+              Admin reviews your bank details and sends payouts manually every two weeks. Please keep this
+              information up to date so your payment can be processed on time.
             </ThemedText>
 
-            <View
-              style={[
-                styles.payoutInfoBox,
-                payoutEnabled ? styles.payoutInfoBoxEnabled : payoutNeedsInfo ? styles.payoutInfoBoxPending : null,
-              ]}
-            >
+            <View style={[styles.payoutInfoBox, payoutDetailsSaved ? styles.payoutInfoBoxEnabled : null]}>
               <ThemedText style={styles.payoutInfoText}>
-                {payoutEnabled
-                  ? 'Payouts enabled'
-                  : payoutNeedsInfo
-                    ? payoutRequirementCount > 0
-                      ? `Stripe needs ${payoutRequirementCount} more item${payoutRequirementCount === 1 ? '' : 's'}`
-                      : 'Stripe setup in progress'
-                    : 'No payout method configured yet'}
+                {payoutDetailsSaved ? 'Payout details saved' : 'No payout details saved yet'}
               </ThemedText>
             </View>
 
-            {!payoutEnabled ? (
-              <Pressable
-                style={[styles.payoutButton, payoutBusy && styles.payoutButtonDisabled]}
-                onPress={onStartPayoutSetup}
-                disabled={payoutBusy}
-              >
-                {payoutBusy ? (
-                  <ActivityIndicator color="#ffffff" />
-                ) : (
-                  <ThemedText style={styles.payoutButtonText}>
-                    {payoutStarted ? 'Continue Stripe Setup' : 'Set Up Payouts with Stripe'}
-                  </ThemedText>
-                )}
-              </Pressable>
-            ) : null}
+            <View style={styles.payoutForm}>
+              <View style={styles.payoutField}>
+                <ThemedText style={styles.payoutFieldLabel}>Name</ThemedText>
+                <TextInput
+                  value={payoutName}
+                  onChangeText={setPayoutName}
+                  placeholder="Full legal name"
+                  placeholderTextColor="#9ca3af"
+                  style={styles.payoutInput}
+                />
+              </View>
+              <View style={styles.payoutField}>
+                <ThemedText style={styles.payoutFieldLabel}>Routing number</ThemedText>
+                <TextInput
+                  value={routingNumber}
+                  onChangeText={(value) => setRoutingNumber(value.replace(/\D/g, '').slice(0, 9))}
+                  placeholder="9-digit routing number"
+                  keyboardType="number-pad"
+                  placeholderTextColor="#9ca3af"
+                  style={styles.payoutInput}
+                />
+              </View>
+              <View style={styles.payoutField}>
+                <ThemedText style={styles.payoutFieldLabel}>Account number</ThemedText>
+                <TextInput
+                  value={accountNumber}
+                  onChangeText={(value) => setAccountNumber(value.replace(/\D/g, '').slice(0, 17))}
+                  placeholder="Account number"
+                  keyboardType="number-pad"
+                  placeholderTextColor="#9ca3af"
+                  style={styles.payoutInput}
+                />
+              </View>
+            </View>
+
+            <Pressable
+              style={[styles.payoutButton, payoutBusy && styles.payoutButtonDisabled]}
+              onPress={() => void onSavePayoutDetails()}
+              disabled={payoutBusy}
+            >
+              {payoutBusy ? (
+                <ActivityIndicator color="#ffffff" />
+              ) : (
+                <ThemedText style={styles.payoutButtonText}>Save Payout Details</ThemedText>
+              )}
+            </Pressable>
           </ThemedView>
 
           <ThemedView style={styles.sectionCard}>
@@ -482,6 +446,30 @@ const styles = StyleSheet.create({
   payoutInfoText: {
     color: '#4b5563',
     fontSize: 15,
+    lineHeight: 20,
+  },
+  payoutForm: {
+    gap: 10,
+  },
+  payoutField: {
+    gap: 5,
+  },
+  payoutFieldLabel: {
+    color: '#374151',
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '700',
+  },
+  payoutInput: {
+    minHeight: 44,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#d1d5db',
+    backgroundColor: '#ffffff',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    color: '#111827',
+    fontSize: 14,
     lineHeight: 20,
   },
   payoutButton: {

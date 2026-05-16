@@ -4,20 +4,12 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react-nativ
 import ActivityScreen from '@/app/activity';
 import { useAuth } from '@/hooks/use-auth';
 import { getPaymentsByOwnerId } from '@/services/payment';
-import { getStripePayoutStatus, startStripePayoutOnboarding } from '@/services/payout';
+import { getPayoutProfile, savePayoutProfile } from '@/services/payout-profile';
 import { createUserProfile, getUserProfile } from '@/services/user';
 import type { PaymentRecord } from '@/types/payment';
 
-jest.mock('expo-linking', () => ({
-  createURL: jest.fn(() => 'mygradcard://activity'),
-}));
-
 jest.mock('expo-router', () => ({
   useRouter: () => ({ push: jest.fn() }),
-}));
-
-jest.mock('expo-web-browser', () => ({
-  openBrowserAsync: jest.fn().mockResolvedValue({ type: 'dismiss' }),
 }));
 
 jest.mock('@/hooks/use-auth', () => ({
@@ -28,9 +20,9 @@ jest.mock('@/services/payment', () => ({
   getPaymentsByOwnerId: jest.fn(),
 }));
 
-jest.mock('@/services/payout', () => ({
-  getStripePayoutStatus: jest.fn(),
-  startStripePayoutOnboarding: jest.fn(),
+jest.mock('@/services/payout-profile', () => ({
+  getPayoutProfile: jest.fn(),
+  savePayoutProfile: jest.fn(),
 }));
 
 jest.mock('@/services/user', () => ({
@@ -40,8 +32,8 @@ jest.mock('@/services/user', () => ({
 
 const mockUseAuth = useAuth as jest.Mock;
 const mockGetPaymentsByOwnerId = getPaymentsByOwnerId as jest.Mock;
-const mockGetStripePayoutStatus = getStripePayoutStatus as jest.Mock;
-const mockStartStripePayoutOnboarding = startStripePayoutOnboarding as jest.Mock;
+const mockGetPayoutProfile = getPayoutProfile as jest.Mock;
+const mockSavePayoutProfile = savePayoutProfile as jest.Mock;
 const mockGetUserProfile = getUserProfile as jest.Mock;
 const mockCreateUserProfile = createUserProfile as jest.Mock;
 
@@ -82,20 +74,8 @@ describe('ActivityScreen integration', () => {
       email: 'creator@example.com',
     });
     mockGetPaymentsByOwnerId.mockResolvedValue([]);
-    mockGetStripePayoutStatus.mockResolvedValue({
-      connected: true,
-      stripeAccountId: 'acct_1',
-      payoutsEnabled: true,
-      chargesEnabled: true,
-      detailsSubmitted: true,
-      requirementsCurrentlyDue: [],
-      requirementsEventuallyDue: [],
-      updatedAt: '2026-01-01T00:00:00.000Z',
-    });
-    mockStartStripePayoutOnboarding.mockResolvedValue({
-      url: 'https://connect.stripe.com/setup/s/acct_1',
-      stripeAccountId: 'acct_1',
-    });
+    mockGetPayoutProfile.mockResolvedValue(null);
+    mockSavePayoutProfile.mockImplementation(async (params) => params);
   });
 
   it('asks signed-out users to sign in first', () => {
@@ -178,20 +158,21 @@ describe('ActivityScreen integration', () => {
     expect(screen.getByText('Recent Donations')).toBeTruthy();
   });
 
-  it('starts Stripe payout onboarding from the payout details card', async () => {
-    const WebBrowser = require('expo-web-browser');
-
+  it('saves manual payout details from the payout details card', async () => {
     render(<ActivityScreen />);
 
-    fireEvent.press(await screen.findByText('Set Up Payouts with Stripe'));
+    fireEvent.changeText(await screen.findByPlaceholderText('Full legal name'), 'Creator Name');
+    fireEvent.changeText(screen.getByPlaceholderText('9-digit routing number'), '123456789');
+    fireEvent.changeText(screen.getByPlaceholderText('Account number'), '9876543210');
+    fireEvent.press(screen.getByText('Save Payout Details'));
 
     await waitFor(() => {
-      expect(mockStartStripePayoutOnboarding).toHaveBeenCalledWith({
-        idToken: 'id-token-1',
-        returnUrl: 'mygradcard://activity',
-        refreshUrl: 'mygradcard://activity',
+      expect(mockSavePayoutProfile).toHaveBeenCalledWith({
+        uid: 'uid-1',
+        name: 'Creator Name',
+        routingNumber: '123456789',
+        accountNumber: '9876543210',
       });
-      expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith('https://connect.stripe.com/setup/s/acct_1');
     });
   });
 });

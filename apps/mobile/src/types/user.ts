@@ -27,6 +27,15 @@ export interface UserProfile {
   updatedAt: any;
 }
 
+export interface PayoutProfile {
+  uid: string;
+  name: string;
+  routingNumber: string;
+  accountNumber: string;
+  updatedAt: any;
+  createdAt?: any;
+}
+
 export class AuthError extends Error {
   constructor(public code: string, message: string) {
     super(message);

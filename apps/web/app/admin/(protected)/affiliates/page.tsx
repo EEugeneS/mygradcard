@@ -140,7 +140,7 @@ export default function AdminAffiliatesPage() {
 
   return (
     <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
-      <h2 className="text-xl font-semibold text-stone-900">Affiliates</h2>
+      <h2 className="text-xl font-semibold !text-black">Affiliates</h2>
       <p className="mt-1 text-sm text-stone-600">
         Track which users signed up through each distributor link and how much those referred users have raised.
       </p>
