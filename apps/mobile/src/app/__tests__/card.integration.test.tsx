@@ -211,6 +211,7 @@ describe('Card campaign integration', () => {
 
     render(<HomeScreen />);
 
+    await screen.findByText(/card\/active-slug-1/);
     fireEvent.press(await screen.findByText('Send Text Message'));
 
     await waitFor(() => {
@@ -232,6 +233,7 @@ describe('Card campaign integration', () => {
 
     render(<HomeScreen />);
 
+    await screen.findByText(/card\/active-slug-1/);
     fireEvent.press(await screen.findByText('Send Text Message'));
 
     await waitFor(() => {

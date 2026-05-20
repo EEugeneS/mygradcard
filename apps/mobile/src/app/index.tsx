@@ -540,6 +540,11 @@ export default function HomeScreen() {
         return;
       }
 
+      if (!onboardingProfilePhotoUri) {
+        setErrorMessage('Please upload a profile image to continue.');
+        return;
+      }
+
       let photoUrl: string | undefined;
       if (onboardingProfilePhotoUri && !onboardingProfilePhotoUri.startsWith('http')) {
         photoUrl = await uploadProfileImage({

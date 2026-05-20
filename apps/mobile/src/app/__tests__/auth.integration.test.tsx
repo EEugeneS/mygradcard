@@ -298,6 +298,29 @@ describe('HomeScreen auth integration', () => {
     expect(await screen.findByText('Set Up Your Profile')).toBeTruthy();
   });
 
+  it('requires a profile image before continuing profile setup', async () => {
+    render(<HomeScreen />);
+
+    fireEvent.changeText(await screen.findByPlaceholderText('you@school.edu'), 'newuser@example.com');
+    fireEvent.changeText(screen.getByPlaceholderText('••••••••'), 'secret123');
+    fireEvent.press(screen.getByRole('checkbox'));
+    fireEvent.press(screen.getByText('Create Account'));
+
+    expect(await screen.findByText('Set Up Your Profile')).toBeTruthy();
+
+    fireEvent.changeText(screen.getByPlaceholderText('John Doe'), 'Creator Name');
+    fireEvent.changeText(screen.getByPlaceholderText('Stanford University'), 'UCI');
+    fireEvent.press(screen.getByText('Continue'));
+
+    expect(mockUpdateUserProfile).toHaveBeenCalledTimes(1);
+    expect(mockUpdateUserProfile).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        uid: 'uid-1',
+        onboardingStep: 3,
+      })
+    );
+  });
+
   it('shows logged-in campaign screen when onboarding is complete', async () => {
     mockUseAuth.mockReturnValue({
       user: { uid: 'uid-2', email: 'donor@example.com', getIdToken: jest.fn() },

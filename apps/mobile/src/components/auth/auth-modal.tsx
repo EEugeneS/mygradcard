@@ -374,7 +374,7 @@ export function AuthModal({
   const cardTemplateSubtitle = profileSchool.trim() ? `${profileSchool.trim()} Graduate` : 'Graduate';
 
   const canSubmitSignup = !!signupEmail.trim() && !!signupPassword && termsAccepted;
-  const canSubmitProfile = !!profileName.trim() && !!profileSchool.trim();
+  const canSubmitProfile = !!profileName.trim() && !!profileSchool.trim() && !!profilePhotoUri;
   const canSubmitCard = !!onboardingCardImageUri && !!onboardingPlans.trim();
   const canSubmitLogin = !!loginEmail.trim() && !!loginPassword;
   const stampDots = Array.from({ length: 24 });
