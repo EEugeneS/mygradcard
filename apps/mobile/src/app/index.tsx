@@ -3,7 +3,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -74,6 +74,45 @@ function buildShareContent(shareLink: string, params: { name?: string; school?: 
   return { message };
 }
 
+const ONBOARDING_RESTORE_KEY = 'mygradcard:onboarding-restore-active';
+
+function isLocalRestorePreviewEnabled(): boolean {
+  return (
+    Platform.OS === 'web' &&
+    process.env.NODE_ENV !== 'production' &&
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).has('previewRestore')
+  );
+}
+
+function readOnboardingRestoreMarker(): boolean {
+  if (typeof window === 'undefined') {
+    return false;
+  }
+
+  try {
+    return window.localStorage.getItem(ONBOARDING_RESTORE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeOnboardingRestoreMarker(active: boolean) {
+  if (typeof window === 'undefined') {
+    return;
+  }
+
+  try {
+    if (active) {
+      window.localStorage.setItem(ONBOARDING_RESTORE_KEY, '1');
+    } else {
+      window.localStorage.removeItem(ONBOARDING_RESTORE_KEY);
+    }
+  } catch {
+    // Storage can be unavailable in private browsing or locked-down browsers.
+  }
+}
+
 function toMillis(value: unknown): number {
   if (!value) {
     return 0;
@@ -105,8 +144,12 @@ function toMillis(value: unknown): number {
 export default function HomeScreen() {
   const { user, loading: authLoading, logout } = useAuth();
   const { height } = useWindowDimensions();
+  const [forceRestorePreview] = useState(isLocalRestorePreviewEnabled);
+  const [onboardingRestoreExpected, setOnboardingRestoreExpected] = useState(
+    () => forceRestorePreview || readOnboardingRestoreMarker()
+  );
 
-  const [authStage, setAuthStage] = useState<AuthStage>('signup');
+  const [authStage, setAuthStage] = useState<AuthStage | null>(null);
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -125,6 +168,7 @@ export default function HomeScreen() {
   const [profileName, setProfileName] = useState('');
   const [profileSchool, setProfileSchool] = useState('');
   const [profileLoading, setProfileLoading] = useState(false);
+  const [profileHydrated, setProfileHydrated] = useState(false);
   const [directAppEntryAfterLogin, setDirectAppEntryAfterLogin] = useState(false);
   const [capturedReferralCode, setCapturedReferralCode] = useState('');
   const [capturedReferralSourceUrl, setCapturedReferralSourceUrl] = useState('');
@@ -145,6 +189,34 @@ export default function HomeScreen() {
   const [campaignEmailInputFocused, setCampaignEmailInputFocused] = useState(false);
   const authPanelMaxHeight = Math.min(Math.max(height * 0.82, 460), 760);
   const modalScrollKey = authStage ?? 'none';
+
+  useEffect(() => {
+    if (forceRestorePreview) {
+      setOnboardingRestoreExpected(true);
+      return;
+    }
+
+    if (authLoading) {
+      return;
+    }
+
+    if (!user) {
+      writeOnboardingRestoreMarker(false);
+      setOnboardingRestoreExpected(false);
+      return;
+    }
+
+    if (authStage !== null) {
+      writeOnboardingRestoreMarker(true);
+      setOnboardingRestoreExpected(true);
+      return;
+    }
+
+    if (profileHydrated) {
+      writeOnboardingRestoreMarker(false);
+      setOnboardingRestoreExpected(false);
+    }
+  }, [authLoading, authStage, forceRestorePreview, profileHydrated, user]);
 
   useEffect(() => {
     const captureReferral = (rawUrl: string) => {
@@ -169,102 +241,135 @@ export default function HomeScreen() {
     });
   }, []);
 
-  useEffect(() => {
-    const loadProfile = async () => {
-      if (!user) {
-        setProfileName('');
-        setProfileSchool('');
+  const loadProfile = useCallback(async () => {
+    if (authLoading) {
+      setProfileHydrated(false);
+      return;
+    }
+
+    if (!user) {
+      setProfileName('');
+      setProfileSchool('');
+      setOnboardingCard(null);
+      setDirectAppEntryAfterLogin(false);
+      setAuthStage('signup');
+      setProfileLoading(false);
+      setProfileHydrated(true);
+      return;
+    }
+
+    setProfileLoading(true);
+    setProfileHydrated(false);
+
+    try {
+      let profile = await getUserProfile(user.uid);
+
+      if (!profile && user.email) {
+        const userReferralCode = buildReferralCode(user.uid);
+        profile = await createUserProfile({
+          uid: user.uid,
+          email: user.email,
+          acceptedTerms: false,
+          ...(capturedReferralCode && capturedReferralCode !== userReferralCode
+            ? {
+                referredByAffiliateCode: capturedReferralCode,
+                referralSourceUrl: capturedReferralSourceUrl,
+              }
+            : {}),
+        });
+      }
+
+      setProfileName(profile?.name ?? '');
+      setProfileSchool(profile?.school ?? '');
+
+      if (profile?.onboardingCardId) {
+        try {
+          const savedOnboardingCard = await getCardById(profile.onboardingCardId);
+          setOnboardingCard(savedOnboardingCard);
+        } catch {
+          setOnboardingCard(null);
+        }
+      } else {
         setOnboardingCard(null);
-        setDirectAppEntryAfterLogin(false);
-        setProfileLoading(false);
+      }
+
+      if (profile?.onboardingCompleted) {
+        setAuthStage(null);
         return;
       }
 
-      setProfileLoading(true);
+      if (directAppEntryAfterLogin) {
+        setAuthStage(null);
+        return;
+      }
 
-      try {
-        let profile = await getUserProfile(user.uid);
+      const onboardingStep = profile?.onboardingStep;
 
-        if (!profile && user.email) {
-          const userReferralCode = buildReferralCode(user.uid);
-          profile = await createUserProfile({
-            uid: user.uid,
-            email: user.email,
-            acceptedTerms: false,
-            ...(capturedReferralCode && capturedReferralCode !== userReferralCode
-              ? {
-                  referredByAffiliateCode: capturedReferralCode,
-                  referralSourceUrl: capturedReferralSourceUrl,
-                }
-              : {}),
-          });
-        }
+      if (onboardingStep === 5) {
+        setAuthStage('emails');
+      } else if (onboardingStep === 4) {
+        setAuthStage('contacts');
+      } else if (onboardingStep === 3) {
+        setAuthStage('card');
+      } else if (onboardingStep === 2) {
+        setOnboardingName(profile?.name ?? '');
+        setOnboardingSchool(profile?.school ?? '');
+        setOnboardingProfilePhotoUri(profile?.photoUrl ?? '');
+        setAuthStage('profile');
+      } else if (!profile?.name?.trim() || !profile?.school?.trim()) {
+        setOnboardingName(profile?.name ?? '');
+        setOnboardingSchool(profile?.school ?? '');
+        setOnboardingProfilePhotoUri(profile?.photoUrl ?? '');
+        setAuthStage('profile');
+      } else if (!profile?.onboardingCardCompleted) {
+        setAuthStage('card');
+      } else {
+        setAuthStage(null);
+      }
 
-        setProfileName(profile?.name ?? '');
-        setProfileSchool(profile?.school ?? '');
+      setErrorMessage(null);
+    } catch {
+      setProfileName('');
+      setProfileSchool('');
+      if (user) {
+        // If loading the profile failed but the user exists, proceed to
+        // the main app rather than blocking onboarding. This keeps the
+        // app resilient to transient profile read errors.
+        setAuthStage(null);
+      }
+    } finally {
+      setProfileLoading(false);
+      setProfileHydrated(true);
+    }
+  }, [authLoading, capturedReferralCode, capturedReferralSourceUrl, directAppEntryAfterLogin, user]);
 
-        if (profile?.onboardingCardId) {
-          try {
-            const savedOnboardingCard = await getCardById(profile.onboardingCardId);
-            setOnboardingCard(savedOnboardingCard);
-          } catch {
-            setOnboardingCard(null);
-          }
-        } else {
-          setOnboardingCard(null);
-        }
+  useEffect(() => {
+    void loadProfile();
+  }, [loadProfile]);
 
-        if (profile?.onboardingCompleted) {
-          setAuthStage(null);
-          return;
-        }
+  useEffect(() => {
+    if (!user || typeof window === 'undefined' || typeof document === 'undefined') {
+      return undefined;
+    }
 
-        if (directAppEntryAfterLogin) {
-          setAuthStage(null);
-          return;
-        }
+    const refreshOnResume = () => {
+      if (document.visibilityState && document.visibilityState !== 'visible') {
+        return;
+      }
 
-        const onboardingStep = profile?.onboardingStep;
-
-        if (onboardingStep === 5) {
-          setAuthStage('emails');
-        } else if (onboardingStep === 4) {
-          setAuthStage('contacts');
-        } else if (onboardingStep === 3) {
-          setAuthStage('card');
-        } else if (onboardingStep === 2) {
-          setOnboardingName(profile?.name ?? '');
-          setOnboardingSchool(profile?.school ?? '');
-          setOnboardingProfilePhotoUri(profile?.photoUrl ?? '');
-          setAuthStage('profile');
-        } else if (!profile?.name?.trim() || !profile?.school?.trim()) {
-          setOnboardingName(profile?.name ?? '');
-          setOnboardingSchool(profile?.school ?? '');
-          setOnboardingProfilePhotoUri(profile?.photoUrl ?? '');
-          setAuthStage('profile');
-        } else if (!profile?.onboardingCardCompleted) {
-          setAuthStage('card');
-        } else {
-          setAuthStage(null);
-        }
-
-        setErrorMessage(null);
-      } catch {
-        setProfileName('');
-        setProfileSchool('');
-        if (user) {
-          // If loading the profile failed but the user exists, proceed to
-          // the main app rather than blocking onboarding. This keeps the
-          // app resilient to transient profile read errors.
-          setAuthStage(null);
-        }
-      } finally {
-        setProfileLoading(false);
+      if (authStage !== null || onboardingRestoreExpected) {
+        void loadProfile();
       }
     };
 
-    void loadProfile();
-  }, [user, directAppEntryAfterLogin, capturedReferralCode, capturedReferralSourceUrl]);
+    document.addEventListener('visibilitychange', refreshOnResume);
+    window.addEventListener('pageshow', refreshOnResume);
+
+    return () => {
+      document.removeEventListener('visibilitychange', refreshOnResume);
+      window.removeEventListener('pageshow', refreshOnResume);
+    };
+  }, [authStage, loadProfile, onboardingRestoreExpected, user]);
 
   useEffect(() => {
     const loadMyCards = async () => {
@@ -1105,17 +1210,29 @@ export default function HomeScreen() {
     }
   };
 
+  const restoringAuthFlow =
+    forceRestorePreview || (onboardingRestoreExpected && (authLoading || profileLoading || !profileHydrated));
+  const restoringMessage = authLoading ? 'Checking your session...' : 'Restoring your card setup...';
+
   return (
-    <ThemedView style={[styles.container, !authLoading && authStage !== null && styles.containerAuthFlow]}>
-      <SafeAreaView style={[styles.safeArea, !authLoading && authStage !== null && styles.safeAreaAuthFlow]}>
-        {authLoading && (
-          <ThemedView style={styles.loadingState}>
-            <ActivityIndicator size="large" color="#1f6a42" />
-            <ThemedText style={styles.loadingText}>Checking your session...</ThemedText>
+    <ThemedView style={[styles.container, (restoringAuthFlow || authStage !== null) && styles.containerAuthFlow]}>
+      <SafeAreaView style={[styles.safeArea, (restoringAuthFlow || authStage !== null) && styles.safeAreaAuthFlow]}>
+        {restoringAuthFlow && (
+          <ThemedView style={styles.restoreState}>
+            <ThemedView style={styles.restoreCard}>
+              <View style={styles.restoreIconWrap}>
+                <MaterialCommunityIcons name="card-account-details-star-outline" size={30} color="#4f46e5" />
+              </View>
+              <ThemedText style={styles.restoreTitle}>{restoringMessage}</ThemedText>
+              <ThemedText style={styles.restoreSubtitle}>
+                Hang tight while we bring you back to where you left off.
+              </ThemedText>
+              <ActivityIndicator size="small" color="#4f46e5" />
+            </ThemedView>
           </ThemedView>
         )}
 
-        {!authLoading && authStage !== null && (
+        {!restoringAuthFlow && authStage !== null && (
           <AuthModal
             stage={authStage ?? 'signup'}
             busy={busy || shareBusy}
@@ -1163,7 +1280,7 @@ export default function HomeScreen() {
           />
         )}
 
-        {!authLoading && user && authStage === null && (
+        {!restoringAuthFlow && user && authStage === null && (
           <>
             <ScrollView contentContainerStyle={styles.screenContent} showsVerticalScrollIndicator={false}>
               <View style={styles.campaignHeader}>
@@ -1384,15 +1501,47 @@ const styles = StyleSheet.create({
     gap: Spacing.three,
     paddingBottom: 120,
   },
-  loadingState: {
+  restoreState: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: 24,
+  },
+  restoreCard: {
+    width: '100%',
+    maxWidth: 420,
+    alignItems: 'center',
+    borderRadius: 24,
+    backgroundColor: '#ffffff',
+    paddingHorizontal: 24,
+    paddingVertical: 30,
+    shadowColor: '#312e81',
+    shadowOpacity: 0.1,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 10 },
+    elevation: 4,
     gap: 12,
   },
-  loadingText: {
-    color: '#666a70',
-    fontSize: 14,
+  restoreIconWrap: {
+    height: 58,
+    width: 58,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#eef2ff',
+  },
+  restoreTitle: {
+    color: '#111827',
+    fontSize: 22,
+    lineHeight: 28,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  restoreSubtitle: {
+    color: '#4b5563',
+    fontSize: 15,
+    lineHeight: 21,
+    textAlign: 'center',
   },
   titleRow: {
     flexDirection: 'row',

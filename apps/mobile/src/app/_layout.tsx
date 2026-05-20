@@ -1,7 +1,7 @@
 import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
 import { Slot } from 'expo-router';
 import React from 'react';
-import { useColorScheme } from 'react-native';
+import { Platform, useColorScheme } from 'react-native';
 import { useEffect, useState } from 'react';
 import { doc, onSnapshot } from 'firebase/firestore';
 
@@ -14,6 +14,11 @@ export default function TabLayout() {
   const colorScheme = useColorScheme();
   const { user } = useAuth();
   const [showTabs, setShowTabs] = useState(false);
+  const previewRestore =
+    Platform.OS === 'web' &&
+    process.env.NODE_ENV !== 'production' &&
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).has('previewRestore');
 
   useEffect(() => {
     if (!user) {
@@ -41,7 +46,7 @@ export default function TabLayout() {
   return (
     <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
       <AnimatedSplashOverlay />
-      {showTabs ? <AppTabs /> : <Slot />}
+      {showTabs && !previewRestore ? <AppTabs /> : <Slot />}
     </ThemeProvider>
   );
 }
