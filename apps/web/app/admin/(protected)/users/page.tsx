@@ -7,6 +7,7 @@ type AdminUserRow = {
   email: string;
   name: string;
   school: string;
+  revenue: number;
   createdAt: string;
 };
 
@@ -15,6 +16,13 @@ function formatDate(value: string) {
   const ms = Date.parse(value);
   if (!Number.isFinite(ms)) return 'Unknown';
   return new Date(ms).toLocaleString();
+}
+
+function formatUsd(value: number) {
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+  }).format(Number.isFinite(value) ? value : 0);
 }
 
 export default function AdminUsersPage() {
@@ -89,6 +97,7 @@ export default function AdminUsersPage() {
               <th className="px-2 py-2 font-medium">Email</th>
               <th className="px-2 py-2 font-medium">Name</th>
               <th className="px-2 py-2 font-medium">School</th>
+              <th className="px-2 py-2 font-medium">Revenue</th>
               <th className="px-2 py-2 font-medium">UID</th>
               <th className="px-2 py-2 font-medium">Created</th>
             </tr>
@@ -99,6 +108,7 @@ export default function AdminUsersPage() {
                 <td className="px-2 py-2 text-stone-900">{row.email || '-'}</td>
                 <td className="px-2 py-2 text-stone-800">{row.name || '-'}</td>
                 <td className="px-2 py-2 text-stone-700">{row.school || '-'}</td>
+                <td className="px-2 py-2 font-semibold text-stone-900">{formatUsd(row.revenue)}</td>
                 <td className="px-2 py-2 font-mono text-xs text-stone-600">{row.uid}</td>
                 <td className="px-2 py-2 text-stone-600">{formatDate(row.createdAt)}</td>
               </tr>
