@@ -2,7 +2,18 @@
 
 MyGradCard is a cross-platform fundraising product where users create a personalized graduation campaign card, share a unique public link, accept donations, and track campaign and payout activity.
 
+[🌐 Visit MyGradCard](https://www.mygradcard.com)
+
 > Portfolio project — payments should be configured with Stripe test credentials only. The repository deliberately does not include production credentials or a live donor link.
+
+## Product screenshots
+
+<p align="center">
+  <img src="assets/screenshots/onboarding.png" alt="Five-step account onboarding flow" width="220" />
+  <img src="assets/screenshots/campaign-dashboard.png" alt="Campaign dashboard with sharing controls" width="220" />
+  <img src="assets/screenshots/public-donation-flow.png" alt="Public donation amount selection flow" width="220" />
+  <img src="assets/screenshots/activity-payouts.png" alt="Activity dashboard and payout details" width="220" />
+</p>
 
 ## What it does
 
