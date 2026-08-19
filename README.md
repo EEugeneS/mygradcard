@@ -10,9 +10,9 @@ MyGradCard is a cross-platform fundraising product where users create a personal
 
 <p align="center">
   <!-- <img src="assets/screenshots/onboarding.png" alt="Five-step account onboarding flow" width="220" /> -->
-  <img src="assets/screenshots/campaign-dashboard.png" alt="Campaign dashboard with sharing controls" width="220" />
-  <img src="assets/screenshots/public-donation-flow.png" alt="Public donation amount selection flow" width="220" />
-  <img src="assets/screenshots/activity-payouts.png" alt="Activity dashboard and payout details" width="220" />
+  <img src="assets/screenshots/campaign-dashboard.png" alt="Campaign dashboard with sharing controls" height="500" />
+  <img src="assets/screenshots/public-donation-flow.png" alt="Public donation amount selection flow" height="500" />
+  <img src="assets/screenshots/activity-payouts.png" alt="Activity dashboard and payout details" height="500" />
 </p>
 
 ## What it does
